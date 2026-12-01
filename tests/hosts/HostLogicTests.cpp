@@ -9,6 +9,7 @@
 #include "windows/ContextMenu.h"
 #include "windows/EditorChoice.h"
 #include "core/HostJson.h"
+#include "core/FirstRun.h"
 #include "core/UpdateCheck.h"
 #include "windows/TestHooks.h"
 
@@ -650,8 +651,103 @@ void TestUpdateCheck() {
           "a clock that is not whole seconds is refused");
 }
 
+void TestFirstRun() {
+    namespace fr = leandoc::first_run;
+    const auto decide = [](fr::Situation situation) { return fr::Decide(situation); };
+    const auto same = [](const fr::Offer& offer, bool decideNow, bool show, bool update, bool defaultApp) {
+        return offer.decide == decideNow && offer.show == show && offer.updateCheck == update &&
+               offer.defaultApp == defaultApp;
+    };
+    fr::Situation installed;
+    installed.updateCheckAvailable = true;
+    installed.registered = true;
+    Check(same(decide(installed), true, true, true, true), "a registered install that is not the default: both parts");
+    fr::Situation alreadyDefault = installed;
+    alreadyDefault.alreadyDefault = true;
+    Check(same(decide(alreadyDefault), true, true, true, false), "already the default: only the update check");
+    fr::Situation portable;
+    portable.updateCheckAvailable = true;
+    Check(same(decide(portable), true, true, true, false),
+          "a copy that is not registered (portable, Scoop, Chocolatey, Linux, macOS): only the update check");
+    fr::Situation store;
+    store.registered = true;
+    Check(same(decide(store), true, true, false, true), "a Store install: only the default app part");
+    store.alreadyDefault = true;
+    Check(same(decide(store), true, false, false, false),
+          "a Store install that is already the default: nothing to show, and it is recorded");
+    // The panel only asks to turn the update check on; when it is already
+    // on, that part is left out rather than shown unticked.
+    fr::Situation checkOn = installed;
+    checkOn.updateCheckOn = true;
+    Check(same(decide(checkOn), true, true, false, true),
+          "the update check already on: only the default app part");
+    fr::Situation checkOnAlone = portable;
+    checkOnAlone.updateCheckOn = true;
+    Check(same(decide(checkOnAlone), true, false, false, false),
+          "the update check already on and nothing else to ask: nothing to show, and it is recorded");
+    fr::Situation decided = installed;
+    decided.decided = true;
+    Check(same(decide(decided), false, false, false, false), "after the first run, never again");
+    fr::Situation smoke = installed;
+    smoke.smokeTest = true;
+    smoke.testMode = true;
+    smoke.testStore = true;
+    Check(same(decide(smoke), false, false, false, false), "never in a smoke test");
+    fr::Situation hooked = installed;
+    hooked.testMode = true;
+    Check(same(decide(hooked), false, false, false, false), "never with a test hook and no first-run store");
+    hooked.testStore = true;
+    Check(same(decide(hooked), true, true, true, true), "a first-run store makes a test launch show it");
+
+    // Windows Settings, on LeanDoc's default apps page. LeanDoc never sets a
+    // default itself.
+    Check(fr::DefaultAppsUri(false, "") == "ms-settings:defaultapps?registeredAppUser=LeanDoc",
+          "the per-user install opens its registered application page");
+    Check(fr::DefaultAppsUri(true, "abooodbah.LeanDoc_a1b2c3d4e5f6g!LeanDoc") ==
+              "ms-settings:defaultapps?registeredAUMID=abooodbah.LeanDoc_a1b2c3d4e5f6g!LeanDoc",
+          "the Store install opens its application user model ID");
+    Check(fr::DefaultAppsUri(true, "").empty() && fr::DefaultAppsUri(true, "a&b=c!d").empty() &&
+              fr::DefaultAppsUri(true, "a b!c").empty(),
+          "an AUMID with other characters opens nothing");
+    const std::string capabilities = "Software\\LeanDoc\\Capabilities";
+    Check(fr::IsRegisteredInstall(capabilities, "C:\\Users\\Ana\\AppData\\Local\\Programs\\LeanDoc\\LeanDoc.exe",
+                                  "c:\\users\\ana\\appdata\\local\\programs\\leandoc\\LeanDoc.exe"),
+          "the installed copy is registered");
+    Check(!fr::IsRegisteredInstall(capabilities, "C:\\Users\\Ana\\AppData\\Local\\Programs\\LeanDoc\\LeanDoc.exe",
+                                   "D:\\Tools\\LeanDoc\\LeanDoc.exe"),
+          "a portable copy beside an installed one is not");
+    Check(!fr::IsRegisteredInstall("", "", "D:\\Tools\\LeanDoc\\LeanDoc.exe") &&
+              !fr::IsRegisteredInstall("Software\\Other\\Capabilities", "D:\\LeanDoc.exe", "D:\\LeanDoc.exe"),
+          "no RegisteredApplications entry, or another one, is not registered");
+    Check(fr::IsDefaultProgId("LeanDoc.Document", "", "") && fr::IsDefaultProgId("leandoc.document", "", ""),
+          "the installer's ProgID is LeanDoc");
+    Check(fr::IsDefaultProgId("AppXq0fevzme2pys62n3e0fbqa7peapykr8v", "abooodbah.LeanDoc_x!LeanDoc",
+                              "abooodbah.LeanDoc_x!LeanDoc"),
+          "a Store ProgID whose application is this package");
+    Check(!fr::IsDefaultProgId("Word.Document.12", "", "abooodbah.LeanDoc_x!LeanDoc") &&
+              !fr::IsDefaultProgId("AppXother", "Other.App_y!App", "abooodbah.LeanDoc_x!LeanDoc") &&
+              !fr::IsDefaultProgId("AppXother", "", ""),
+          "another application is not");
+
+    // The reader's answer, and the test hook.
+    Check(fr::ParseChoice("save") == fr::Choice::Save && fr::ParseChoice("later") == fr::Choice::Later &&
+              fr::ParseChoice("never") == fr::Choice::Never && !fr::ParseChoice("Save") && !fr::ParseChoice(""),
+          "the three answers");
+    Check(fr::ParseTestStoreFlag("--first-run-store=d3.run-1", leandoc::update::TestStoreKind::Name) ==
+              std::optional<std::string>("d3.run-1") &&
+              !fr::ParseTestStoreFlag("--first-run-store=a b", leandoc::update::TestStoreKind::Name) &&
+              fr::ParseTestStoreFlag("--first-run-store=/tmp/first.ini", leandoc::update::TestStoreKind::Path) ==
+                  std::optional<std::string>("/tmp/first.ini") &&
+              !fr::ParseTestStoreFlag("--update-check-store=x", leandoc::update::TestStoreKind::Name),
+          "--first-run-store takes the same values as --update-check-store");
+    Check(leandoc::update::IsTestHookArgument("--first-run-store=d3") &&
+              leandoc::update::IsTestHookArgument("--first-run-store=not valid"),
+          "--first-run-store, valid or not, is a test hook");
+}
+
 int main() {
     TestUpdateCheck();
+    TestFirstRun();
     TestReaderSettings();
     TestInterfaceLanguages();
     TestHooks();

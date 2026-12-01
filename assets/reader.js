@@ -53,6 +53,16 @@
     updateDismiss: document.getElementById("updateDismiss"),
     updateOpen: document.getElementById("updateOpen"),
     updateText: document.getElementById("updateText"),
+    firstRunPanel: document.getElementById("firstRunPanel"),
+    firstRunUpdate: document.getElementById("firstRunUpdate"),
+    firstRunDefault: document.getElementById("firstRunDefault"),
+    firstRunUpdateCheck: document.getElementById("firstRunUpdateCheck"),
+    firstRunDefaultApp: document.getElementById("firstRunDefaultApp"),
+    firstRunSave: document.getElementById("firstRunSave"),
+    firstRunLater: document.getElementById("firstRunLater"),
+    firstRunNever: document.getElementById("firstRunNever"),
+    settingsDefaultApp: document.getElementById("settingsDefaultApp"),
+    settingsDefaultAppButton: document.getElementById("settingsDefaultAppButton"),
     settingsClose: document.getElementById("settingsClose"),
     settingsPanel: document.getElementById("settingsPanel"),
     settingsZoomFit: document.getElementById("settingsZoomFit"),
@@ -363,6 +373,8 @@
     elements.settingsUpdateCheck.checked = updateCheck.enabled;
     if (!updateCheck.enabled) {
       forgetUpdate();
+    } else {
+      dropFirstRunUpdatePart();
     }
   }
 
@@ -419,11 +431,95 @@
     }
   }
 
+  // The default app button and the first-run panel. The host offers the
+  // button only where LeanDoc is registered for Word documents, and sends
+  // firstRun once, after the first page; the page never takes the focus for
+  // it and posts the answer. Only Save applies the ticked choices.
+  var defaultAppAvailable = false;
+  var firstRunState = "none";
+
+  function receiveDefaultApp(data) {
+    defaultAppAvailable = !!data.defaultApp && typeof data.defaultApp === "object" &&
+      data.defaultApp.available === true;
+    elements.settingsDefaultApp.hidden = !defaultAppAvailable;
+  }
+
+  // The update part only asks to turn the check on, so it is left out
+  // while the check is on: unticked there, it would contradict Settings.
+  function receiveFirstRun(data) {
+    if (firstRunState !== "none") {
+      return;
+    }
+    var updatePart = data.updateCheck === true && updateCheck.available && !updateCheck.enabled;
+    var defaultPart = data.defaultApp === true && defaultAppAvailable;
+    if (!updatePart && !defaultPart) {
+      return;
+    }
+    firstRunState = "showing";
+    elements.firstRunUpdate.hidden = !updatePart;
+    elements.firstRunDefault.hidden = !defaultPart;
+    elements.firstRunUpdateCheck.checked = false;
+    elements.firstRunDefaultApp.checked = false;
+    elements.firstRunPanel.hidden = false;
+    placeSettingsPanel();
+    announce(t("first.announce"));
+  }
+
+  function answerFirstRun(choice) {
+    if (firstRunState !== "showing") {
+      return;
+    }
+    firstRunState = "answered";
+    if (choice === "save") {
+      if (!elements.firstRunUpdate.hidden && elements.firstRunUpdateCheck.checked) {
+        updateCheck.enabled = true;
+        elements.settingsUpdateCheck.checked = true;
+        post({ type: "setUpdateCheck", enabled: true });
+      }
+      if (!elements.firstRunDefault.hidden && elements.firstRunDefaultApp.checked) {
+        post({ type: "openDefaultApps" });
+      }
+    }
+    post({ type: "firstRunAnswer", choice: choice });
+    closeFirstRun();
+  }
+
+  function closeFirstRun() {
+    var hadFocus = elements.firstRunPanel.contains(document.activeElement);
+    elements.firstRunPanel.hidden = true;
+    placeSettingsPanel();
+    if (hadFocus) {
+      elements.settingsButton.focus({ preventScroll: true });
+    }
+  }
+
+  // The update check was turned on while the panel is open, in Settings or
+  // by another process: the update part has nothing left to ask. A panel
+  // left with nothing to ask closes, with no answer to post.
+  function dropFirstRunUpdatePart() {
+    if (firstRunState !== "showing" || elements.firstRunUpdate.hidden) {
+      return;
+    }
+    if (elements.firstRunDefault.hidden) {
+      firstRunState = "closed";
+      closeFirstRun();
+      return;
+    }
+    var hadFocus = elements.firstRunUpdate.contains(document.activeElement);
+    elements.firstRunUpdate.hidden = true;
+    elements.firstRunUpdateCheck.checked = false;
+    placeSettingsPanel();
+    if (hadFocus) {
+      elements.firstRunDefaultApp.focus({ preventScroll: true });
+    }
+  }
+
   function receiveHost(data) {
     host.platform = String(data.platform || "");
     host.version = String(data.version || "");
     renderVersion();
     receiveUpdateCheck(data);
+    receiveDefaultApp(data);
     var editor = data.editor && typeof data.editor === "object" ? data.editor : {};
     host.editorKind = String(editor.kind || "");
     hostEditorName = typeof editor.label === "string" ? editor.label : "";
@@ -6319,6 +6415,9 @@
       case "update":
         receiveUpdate(data);
         break;
+      case "firstRun":
+        receiveFirstRun(data);
+        break;
       default:
         break;
     }
@@ -6337,11 +6436,27 @@
     }
   });
   elements.updateDismiss.addEventListener("click", dismissUpdate);
+  elements.settingsDefaultAppButton.addEventListener("click", function () {
+    if (defaultAppAvailable) {
+      post({ type: "openDefaultApps" });
+    }
+  });
+  elements.firstRunSave.addEventListener("click", function () {
+    answerFirstRun("save");
+  });
+  elements.firstRunLater.addEventListener("click", function () {
+    answerFirstRun("later");
+  });
+  elements.firstRunNever.addEventListener("click", function () {
+    answerFirstRun("never");
+  });
   elements.settingsUpdateCheck.addEventListener("change", function () {
     updateCheck.enabled = elements.settingsUpdateCheck.checked;
     post({ type: "setUpdateCheck", enabled: updateCheck.enabled });
     if (!updateCheck.enabled) {
       forgetUpdate();
+    } else {
+      dropFirstRunUpdatePart();
     }
   });
   elements.stateOpenButton.addEventListener("click", function () {

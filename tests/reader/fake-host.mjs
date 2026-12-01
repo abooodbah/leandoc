@@ -211,6 +211,10 @@ export class FakeHost {
       if (settings.updateCheck !== undefined) {
         hello.updateCheck = settings.updateCheck;
       }
+      // A Windows host where LeanDoc is registered for Word documents.
+      if (settings.defaultApp !== undefined) {
+        hello.defaultApp = settings.defaultApp;
+      }
       await host.send(hello);
       await host.send({ type: "theme", theme: settings.theme, view: settings.view });
     }

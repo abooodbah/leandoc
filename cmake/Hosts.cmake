@@ -268,11 +268,19 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
           COMMAND "${LEANDOC_XVFB_RUN_EXECUTABLE}" -a
                   "${LEANDOC_PYTHON_EXECUTABLE}"
                   "${LEANDOC_ROOT}/tests/hosts/linux_update_check.py" "$<TARGET_FILE_DIR:leandoc>")
-        set_tests_properties(leandoc-linux-regressions leandoc-linux-update-check PROPERTIES
-          ENVIRONMENT "WEBKIT_DISABLE_COMPOSITING_MODE=1;GTK_A11Y=none"
-          TIMEOUT 300)
+        # The first-run panel, with test stores for its record and the
+        # update choice; never the user's settings.
+        add_test(
+          NAME leandoc-linux-first-run
+          COMMAND "${LEANDOC_XVFB_RUN_EXECUTABLE}" -a
+                  "${LEANDOC_PYTHON_EXECUTABLE}"
+                  "${LEANDOC_ROOT}/tests/hosts/linux_first_run.py" "$<TARGET_FILE_DIR:leandoc>")
+        set_tests_properties(leandoc-linux-regressions leandoc-linux-update-check leandoc-linux-first-run
+          PROPERTIES
+            ENVIRONMENT "WEBKIT_DISABLE_COMPOSITING_MODE=1;GTK_A11Y=none"
+            TIMEOUT 300)
       else()
-        message(STATUS "python3 or xdotool is missing; leandoc-linux-regressions and leandoc-linux-update-check are not added.")
+        message(STATUS "python3 or xdotool is missing; leandoc-linux-regressions, -update-check and -first-run are not added.")
       endif()
     endif()
   endif()

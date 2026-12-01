@@ -245,6 +245,9 @@ LeanDocApp::LeanDocApp(LaunchOptions options)
     if (options.updateStore) {
         updateStoreKey_ = std::wstring(kUpdateTestStoreRoot) + L"\\" + Utf8ToWide(*options.updateStore);
     }
+    if (options.firstRunStore) {
+        firstRunStoreKey_ = std::wstring(kUpdateTestStoreRoot) + L"\\" + Utf8ToWide(*options.firstRunStore);
+    }
     const std::wstring overrideAssets = EnvironmentValue(L"LEANDOC_ASSETS_DIR");
     assetDirectory_ = overrideAssets.empty()
                           ? (std::filesystem::path(ExecutableDirectory()) / L"assets").wstring()
@@ -254,6 +257,7 @@ LeanDocApp::LeanDocApp(LaunchOptions options)
 int LeanDocApp::Run(HINSTANCE instance, int showCommand) {
     instance_ = instance;
     DetectInstallSource();
+    DetectDefaultApp();
     LoadSettings();
 
     const HRESULT comResult =
@@ -402,7 +406,7 @@ LRESULT LeanDocApp::HandleWindowMessage(UINT message, WPARAM wParam, LPARAM lPar
             RecreateWebView();
             return 0;
         case kUpdateCheckMessage:
-            MaybeCheckForUpdate();
+            OnFirstPageShown();
             return 0;
         case kUpdateFinishedMessage:
             ReceiveUpdateAnswer();
@@ -1213,6 +1217,10 @@ void LeanDocApp::SendHost() {
         json += updateEnabled_ ? "true" : "false";
         json += "}";
     }
+    // Only a registered copy offers the default app button.
+    if (defaultAppRegistered_) {
+        json += ",\"defaultApp\":{\"available\":true}";
+    }
     json += "}";
     PostJson(json);
 }
@@ -1376,6 +1384,17 @@ void LeanDocApp::HandleWebMessage(ICoreWebView2WebMessageReceivedEventArgs* argu
         if (const auto id = host_json::GetUnsigned(*message, "id")) {
             CloseTab(*id);
         }
+    } else if (*type == "openDefaultApps") {
+        OpenDefaultApps();
+    } else if (*type == "firstRunAnswer") {
+        // The first run is recorded when the panel appears; only the trace
+        // hears which button closed it. Save's choices arrive as their own
+        // messages (setUpdateCheck, openDefaultApps).
+        if (const auto choice = host_json::GetString(*message, "choice")) {
+            if (const auto parsed = first_run::ParseChoice(*choice)) {
+                TraceTiming("first-run-answered", std::string("choice=") + first_run::ChoiceName(*parsed));
+            }
+        }
     } else if (*type == "setUpdateCheck") {
         const auto found = message->find("enabled");
         if (update::CheckAvailable(installSource_) && found != message->end() &&
@@ -1433,7 +1452,7 @@ void LeanDocApp::HandleRendered(const host_json::Object& message, bool failed) {
         firstRenderSeen_ = true;
     }
     firstPageShown_ = true;
-    MaybeCheckForUpdate();
+    OnFirstPageShown();
     if (!smokeTest_) {
         return;
     }
@@ -1981,6 +2000,147 @@ bool LeanDocApp::WriteUpdateValue(const wchar_t* name) const {
         status = RegSetValueExW(key, name, 0, REG_SZ, reinterpret_cast<const BYTE*>(dismissed.c_str()),
                                 static_cast<DWORD>((dismissed.size() + 1) * sizeof(wchar_t)));
     }
+    RegCloseKey(key);
+    return status == ERROR_SUCCESS;
+}
+
+// Default app and first run (core/FirstRun.h) -----------------------------
+
+namespace {
+
+std::wstring RegistryString(HKEY root, const std::wstring& key, const wchar_t* name) {
+    wchar_t value[512] = {};
+    DWORD bytes = sizeof(value);
+    if (RegGetValueW(root, key.c_str(), name, RRF_RT_REG_SZ, nullptr, value, &bytes) != ERROR_SUCCESS) {
+        return {};
+    }
+    return value;
+}
+
+}  // namespace
+
+// Whether this copy is the one registered for Word documents (the per-user
+// install, or the Store package), and whether .docx already opens it. Only
+// registry reads; nothing is changed.
+void LeanDocApp::DetectDefaultApp() {
+    defaultAppPackaged_ = installSource_ == update::InstallSource::Store;
+    if (defaultAppPackaged_) {
+        UINT32 length = 0;
+        if (GetCurrentApplicationUserModelId(&length, nullptr) == ERROR_INSUFFICIENT_BUFFER && length > 0) {
+            std::wstring id(length, L'\0');
+            if (GetCurrentApplicationUserModelId(&length, id.data()) == ERROR_SUCCESS) {
+                id.resize(length > 0 ? length - 1 : 0);
+                appUserModelId_ = WideToUtf8(id);
+            }
+        }
+        defaultAppRegistered_ = !first_run::DefaultAppsUri(true, appUserModelId_).empty();
+    } else {
+        const std::wstring registered =
+            RegistryString(HKEY_CURRENT_USER, L"Software\\RegisteredApplications", L"LeanDoc");
+        const std::wstring executable = RegistryString(HKEY_CURRENT_USER, kSettingsKey, L"ExecutablePath");
+        defaultAppRegistered_ = first_run::IsRegisteredInstall(WideToUtf8(registered), WideToUtf8(executable),
+                                                               WideToUtf8(ExecutablePath()));
+    }
+    if (!defaultAppRegistered_) {
+        return;
+    }
+    wchar_t progId[256] = {};
+    DWORD progIdLength = static_cast<DWORD>(std::size(progId));
+    if (SUCCEEDED(AssocQueryStringW(ASSOCF_NONE, ASSOCSTR_PROGID, L".docx", nullptr, progId, &progIdLength))) {
+        const std::wstring application =
+            RegistryString(HKEY_CLASSES_ROOT, std::wstring(progId) + L"\\Application", L"AppUserModelID");
+        alreadyDefault_ =
+            first_run::IsDefaultProgId(WideToUtf8(progId), WideToUtf8(application), appUserModelId_);
+    }
+}
+
+// Opens Windows Settings on LeanDoc's default apps page; the user chooses
+// there. LeanDoc never changes a default itself.
+void LeanDocApp::OpenDefaultApps() {
+    if (!defaultAppRegistered_) {
+        return;
+    }
+    const std::string uri = first_run::DefaultAppsUri(defaultAppPackaged_, appUserModelId_);
+    if (uri.empty()) {
+        return;
+    }
+    ShellExecuteW(window_, L"open", Utf8ToWide(uri).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+}
+
+void LeanDocApp::OnFirstPageShown() {
+    MaybeShowFirstRun();
+    MaybeCheckForUpdate();
+}
+
+// Once a launch, after its first page.
+void LeanDocApp::MaybeShowFirstRun() {
+    if (firstRunHandled_) {
+        return;
+    }
+    firstRunHandled_ = true;
+    first_run::Situation situation;
+    situation.smokeTest = smokeTest_;
+    situation.testMode = updateRules_.values != update::UpdateValues::UserSettings;
+    situation.testStore = !firstRunStoreKey_.empty();
+    // Read again just before deciding: another process may have recorded
+    // the first run since this one started.
+    situation.decided = ReadFirstRunRecord();
+    situation.updateCheckAvailable = update::CheckAvailable(installSource_);
+    situation.updateCheckOn = updateEnabled_;
+    situation.registered = defaultAppRegistered_;
+    situation.alreadyDefault = alreadyDefault_;
+    const first_run::Offer offer = first_run::Decide(situation);
+    if (!offer.decide) {
+        return;
+    }
+    // The panel appears only when its record was saved; one that could not
+    // be saved would bring it back on every launch.
+    if (!SaveFirstRun() || !offer.show) {
+        return;
+    }
+    PostJson(std::string("{\"type\":\"firstRun\",\"updateCheck\":") + (offer.updateCheck ? "true" : "false") +
+             ",\"defaultApp\":" + (offer.defaultApp ? "true" : "false") + "}");
+    TraceTiming("first-run-shown");
+}
+
+// The record lives in the user's settings or, in test mode, only in the
+// --first-run-store key; a smoke test has none.
+std::wstring LeanDocApp::FirstRunKey() const {
+    if (smokeTest_) {
+        return {};
+    }
+    if (updateRules_.values == update::UpdateValues::UserSettings) {
+        return kSettingsKey;
+    }
+    return firstRunStoreKey_;
+}
+
+bool LeanDocApp::ReadFirstRunRecord() const {
+    const std::wstring keyPath = FirstRunKey();
+    if (keyPath.empty()) {
+        return false;
+    }
+    DWORD shown = 0;
+    DWORD shownBytes = sizeof(shown);
+    return RegGetValueW(HKEY_CURRENT_USER, keyPath.c_str(), L"FirstRunShown", RRF_RT_REG_DWORD, nullptr, &shown,
+                        &shownBytes) == ERROR_SUCCESS &&
+           shown == 1;
+}
+
+// The record is written alone. False when it was not saved.
+bool LeanDocApp::SaveFirstRun() const {
+    const std::wstring keyPath = FirstRunKey();
+    if (keyPath.empty()) {
+        return false;
+    }
+    HKEY key = nullptr;
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, keyPath.c_str(), 0, nullptr, 0, KEY_SET_VALUE, nullptr, &key,
+                        nullptr) != ERROR_SUCCESS) {
+        return false;
+    }
+    const DWORD shown = 1;
+    const LSTATUS status =
+        RegSetValueExW(key, L"FirstRunShown", 0, REG_DWORD, reinterpret_cast<const BYTE*>(&shown), sizeof(shown));
     RegCloseKey(key);
     return status == ERROR_SUCCESS;
 }

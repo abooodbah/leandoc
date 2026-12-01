@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import plistlib
+import re
 import sys
 from pathlib import Path
 
@@ -142,7 +143,20 @@ def main() -> int:
         'forHTTPHeaderField:@"Accept-Language"',
         "CFPreferencesCopyAppValue",
         "completionHandler(nil);",
+        # The first-run panel (docs/architecture/hosts.md, First run):
+        # decided on the record read again just before, left without the
+        # update part when the check is already on, and shown only when its
+        # record was saved, or it would come back on every launch.
+        "situation.decided = [self storedFirstRunShown];",
+        "situation.updateCheckOn = _updateEnabled;",
+        "if (![self saveFirstRun] || !offer.show) {",
+        "return CFPreferencesAppSynchronize((__bridge CFStringRef)_firstRunDomain) && [self storedFirstRunShown];",
     ], "application delegate")
+    first_run = re.search(r"- \(void\)maybeShowFirstRunIn:.*?\n\}", delegate, re.S)
+    require(first_run is not None, "the delegate has no maybeShowFirstRunIn:")
+    body = first_run.group(0)
+    saved, shown = body.find("[self saveFirstRun]"), body.find("sendFirstRunWithUpdateCheck")
+    require(0 <= saved < shown, "the first-run panel must be shown only after its record was saved")
     main_source = (sources / "main.mm").read_text("utf-8")
     contains_all(main_source, ["--trace-timing", "LDTraceTiming(@\"process-start\""], "main")
 

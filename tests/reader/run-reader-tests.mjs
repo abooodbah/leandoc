@@ -1000,6 +1000,239 @@ describe("version and update check in the reader", () => {
   });
 });
 
+// The first-run panel and the default app button (D3). The host decides
+// whether the panel appears and which parts it holds; the page shows them,
+// never takes the focus, and posts the user's answer.
+describe("first-run panel and default app", () => {
+  async function openSettingsPanel(host) {
+    await host.page.click("#settingsButton");
+    await host.page.waitForSelector("#settingsPanel:not([hidden])");
+  }
+  const everything = { updateCheck: { available: true, enabled: false }, defaultApp: { available: true } };
+
+  test("the default app button is offered only where the host registered LeanDoc", async () => {
+    await withHost({ updateCheck: { available: true, enabled: false } }, async (host) => {
+      await openSettingsPanel(host);
+      assert.equal(await host.page.isHidden("#settingsDefaultApp"), true, "no button on a copy that is not registered");
+    });
+    await withHost(everything, async (host) => {
+      await openSettingsPanel(host);
+      assert.equal(await host.page.isVisible("#settingsDefaultAppButton"), true);
+      assert.equal((await host.page.textContent("#settingsDefaultAppButton")).trim(),
+        "Make LeanDoc the default for Word documents");
+      const opened = host.waitFor((message) => message.type === "openDefaultApps");
+      await host.page.click("#settingsDefaultAppButton");
+      assert.deepEqual(await opened, { type: "openDefaultApps" }, "the page asks the host; LeanDoc never sets a default itself");
+    });
+  });
+
+  test("the panel shows the offered parts beside the document, without taking the focus", async () => {
+    await withHost(everything, async (host) => {
+      await openFixture(host, "headings.docx");
+      const focused = await host.page.evaluate(() => document.activeElement.id);
+      await host.send({ type: "firstRun", updateCheck: true, defaultApp: true });
+      await host.page.waitForSelector("#firstRunPanel:not([hidden])");
+      assert.equal(await host.page.isVisible("#firstRunUpdate"), true);
+      assert.equal(await host.page.isVisible("#firstRunDefault"), true);
+      assert.equal(await host.page.isChecked("#firstRunUpdateCheck"), false, "the update check starts unticked");
+      assert.equal(await host.page.isChecked("#firstRunDefaultApp"), false);
+      assert.equal(await host.page.evaluate(() => document.activeElement.id), focused, "the panel takes no focus");
+      const boxes = await host.page.evaluate(() => {
+        const panel = document.getElementById("firstRunPanel").getBoundingClientRect();
+        const documentView = document.getElementById("docScroller").getBoundingClientRect();
+        return { panelBottom: panel.bottom, documentTop: documentView.top };
+      });
+      assert.ok(boxes.panelBottom <= boxes.documentTop + 0.5, `the panel does not cover the document (${JSON.stringify(boxes)})`);
+      assert.equal(await host.page.getAttribute("html", "data-render-state"), "ready", "the document stays shown");
+      assert.match(await host.page.textContent("#liveStatus"), /Welcome to LeanDoc/, "announced politely");
+    });
+  });
+
+  test("the panel holds only what the host offers", async () => {
+    await withHost({ defaultApp: { available: true } }, async (host) => {
+      await host.send({ type: "firstRun", updateCheck: false, defaultApp: true });
+      await host.page.waitForSelector("#firstRunPanel:not([hidden])");
+      assert.equal(await host.page.isHidden("#firstRunUpdate"), true, "a Store install: only the default app part");
+      assert.equal(await host.page.isVisible("#firstRunDefault"), true);
+    });
+    await withHost({ updateCheck: { available: true, enabled: false } }, async (host) => {
+      await host.send({ type: "firstRun", updateCheck: true, defaultApp: false });
+      await host.page.waitForSelector("#firstRunPanel:not([hidden])");
+      assert.equal(await host.page.isHidden("#firstRunDefault"), true, "not registered or already the default");
+      assert.equal(await host.page.isVisible("#firstRunUpdate"), true);
+    });
+    await withHost(everything, async (host) => {
+      await host.send({ type: "firstRun", updateCheck: false, defaultApp: false });
+      await host.send({ type: "firstRun", updateCheck: "yes", defaultApp: 1 });
+      assert.equal(await host.page.isHidden("#firstRunPanel"), true, "nothing to offer, nothing shown");
+    });
+  });
+
+  // The panel only asks to turn the update check on. When it is already on,
+  // an unticked box there would contradict Settings, and Save with it
+  // unticked would leave the check on.
+  test("the update part is left out while the update check is on", async () => {
+    const checkOn = { updateCheck: { available: true, enabled: true }, defaultApp: { available: true } };
+    await withHost(checkOn, async (host) => {
+      await host.send({ type: "firstRun", updateCheck: true, defaultApp: true });
+      await host.page.waitForSelector("#firstRunPanel:not([hidden])");
+      assert.equal(await host.page.isHidden("#firstRunUpdate"), true, "the check is on: no update part");
+      assert.equal(await host.page.isVisible("#firstRunDefault"), true, "the default app part stays");
+      const before = host.messages.length;
+      const answered = host.waitFor((message) => message.type === "firstRunAnswer");
+      await host.page.click("#firstRunSave");
+      await answered;
+      assert.deepEqual(host.messages.slice(before).map((message) => message.type), ["firstRunAnswer"],
+        "Save leaves the check as it is");
+    });
+    await withHost({ updateCheck: { available: true, enabled: true } }, async (host) => {
+      await host.send({ type: "firstRun", updateCheck: true, defaultApp: false });
+      assert.equal(await host.page.isHidden("#firstRunPanel"), true, "nothing else to ask: no panel");
+    });
+  });
+
+  test("turning the update check on elsewhere takes the update part out of the open panel", async () => {
+    await withHost(everything, async (host) => {
+      await host.send({ type: "firstRun", updateCheck: true, defaultApp: true });
+      await host.page.waitForSelector("#firstRunPanel:not([hidden])");
+      await openSettingsPanel(host);
+      const turnedOn = host.waitFor((message) => message.type === "setUpdateCheck");
+      await host.page.check("#settingsUpdateCheck");
+      assert.deepEqual(await turnedOn, { type: "setUpdateCheck", enabled: true });
+      assert.equal(await host.page.isHidden("#firstRunUpdate"), true, "turned on in Settings: no update part");
+      assert.equal(await host.page.isVisible("#firstRunDefault"), true, "the default app part stays");
+    });
+    await withHost({ updateCheck: { available: true, enabled: false } }, async (host) => {
+      await host.send({ type: "firstRun", updateCheck: true, defaultApp: false });
+      await host.page.waitForSelector("#firstRunPanel:not([hidden])");
+      // Another LeanDoc process turned it on; the host tells the page.
+      await host.send({ type: "host", platform: "linux", version: "0.1.0", editor: { kind: "web", label: "" },
+        tabs: true, updateCheck: { available: true, enabled: true } });
+      await host.page.waitForSelector("#firstRunPanel", { state: "hidden" });
+      assert.equal(await host.page.isChecked("#settingsUpdateCheck"), true);
+      assert.equal(host.messages.some((message) => message.type === "firstRunAnswer"), false,
+        "closed without an answer");
+      await host.send({ type: "firstRun", updateCheck: true, defaultApp: false });
+      assert.equal(await host.page.isHidden("#firstRunPanel"), true, "and it does not come back");
+    });
+  });
+
+  test("Save applies the ticked choices and the panel does not come back", async () => {
+    await withHost(everything, async (host) => {
+      await host.send({ type: "firstRun", updateCheck: true, defaultApp: true });
+      await host.page.waitForSelector("#firstRunPanel:not([hidden])");
+      await host.page.check("#firstRunUpdateCheck");
+      await host.page.check("#firstRunDefaultApp");
+      const before = host.messages.length;
+      const answered = host.waitFor((message) => message.type === "firstRunAnswer");
+      await host.page.click("#firstRunSave");
+      assert.deepEqual(await answered, { type: "firstRunAnswer", choice: "save" });
+      const sent = host.messages.slice(before).filter((message) => message.type !== "firstRunAnswer");
+      assert.deepEqual(sent, [{ type: "setUpdateCheck", enabled: true }, { type: "openDefaultApps" }]);
+      assert.equal(await host.page.isHidden("#firstRunPanel"), true);
+      assert.equal(await host.page.evaluate(() => document.activeElement.id), "settingsButton",
+        "the focus leaves the closed panel for the settings button");
+      await openSettingsPanel(host);
+      assert.equal(await host.page.isChecked("#settingsUpdateCheck"), true, "the setting shows the choice");
+      await host.send({ type: "firstRun", updateCheck: true, defaultApp: true });
+      assert.equal(await host.page.isHidden("#firstRunPanel"), true, "never shown twice");
+    });
+    await withHost(everything, async (host) => {
+      await host.send({ type: "firstRun", updateCheck: true, defaultApp: true });
+      await host.page.waitForSelector("#firstRunPanel:not([hidden])");
+      const before = host.messages.length;
+      const answered = host.waitFor((message) => message.type === "firstRunAnswer");
+      await host.page.click("#firstRunSave");
+      await answered;
+      assert.deepEqual(host.messages.slice(before).map((message) => message.type), ["firstRunAnswer"],
+        "Save with nothing ticked turns nothing on");
+    });
+  });
+
+  test("Not now and Don't ask again close the panel and apply nothing", async () => {
+    for (const [button, choice] of [["#firstRunLater", "later"], ["#firstRunNever", "never"]]) {
+      await withHost(everything, async (host) => {
+        await host.send({ type: "firstRun", updateCheck: true, defaultApp: true });
+        await host.page.waitForSelector("#firstRunPanel:not([hidden])");
+        await host.page.check("#firstRunUpdateCheck");
+        await host.page.check("#firstRunDefaultApp");
+        const before = host.messages.length;
+        const answered = host.waitFor((message) => message.type === "firstRunAnswer");
+        await host.page.click(button);
+        assert.deepEqual(await answered, { type: "firstRunAnswer", choice });
+        assert.deepEqual(host.messages.slice(before).map((message) => message.type), ["firstRunAnswer"], choice);
+        assert.equal(await host.page.isHidden("#firstRunPanel"), true);
+      });
+    }
+  });
+
+  test("the panel works from the keyboard, in order, with names", async () => {
+    await withHost(everything, async (host) => {
+      await host.send({ type: "firstRun", updateCheck: true, defaultApp: true });
+      await host.page.waitForSelector("#firstRunPanel:not([hidden])");
+      const order = ["firstRunUpdateCheck", "firstRunDefaultApp", "firstRunSave", "firstRunLater", "firstRunNever"];
+      await host.page.focus("#firstRunUpdateCheck");
+      for (const id of order.slice(1)) {
+        await host.page.keyboard.press("Tab");
+        assert.equal(await host.page.evaluate(() => document.activeElement.id), id, "Tab order");
+      }
+      const names = await host.page.evaluate(() => {
+        const name = (element) => (element.getAttribute("aria-label") || (element.closest("label") || element).textContent).trim();
+        const panel = document.getElementById("firstRunPanel");
+        return {
+          region: document.getElementById(panel.getAttribute("aria-labelledby")).textContent.trim(),
+          update: name(document.getElementById("firstRunUpdateCheck")),
+          defaultApp: name(document.getElementById("firstRunDefaultApp")),
+          buttons: ["firstRunSave", "firstRunLater", "firstRunNever"].map((id) => name(document.getElementById(id)))
+        };
+      });
+      assert.deepEqual(names, {
+        region: "Welcome to LeanDoc",
+        update: "Check for a new version once a day",
+        defaultApp: "Make LeanDoc the default for Word documents",
+        buttons: ["Save", "Not now", "Don't ask again"]
+      });
+      await host.page.focus("#firstRunUpdateCheck");
+      await host.page.keyboard.press("Space");
+      assert.equal(await host.page.isChecked("#firstRunUpdateCheck"), true, "Space ticks");
+      await host.page.focus("#firstRunSave");
+      const answered = host.waitFor((message) => message.type === "firstRunAnswer");
+      await host.page.keyboard.press("Enter");
+      assert.deepEqual(await answered, { type: "firstRunAnswer", choice: "save" });
+    });
+  });
+
+  test("the panel and the button speak Japanese and Chinese", async () => {
+    await withHost({ ...everything, language: "ja", systemLanguage: "en-US" }, async (host) => {
+      await host.send({ type: "firstRun", updateCheck: true, defaultApp: true });
+      await host.page.waitForSelector("#firstRunPanel:not([hidden])");
+      assert.equal((await host.page.textContent("#firstRunTitle")).trim(), "LeanDoc へようこそ");
+      assert.equal((await host.page.textContent("#firstRunNever")).trim(), "今後表示しない");
+      await host.page.evaluate(() => document.querySelector('input[name="settings-language"][value="zh-CN"]').click());
+      assert.equal((await host.page.textContent("#firstRunTitle")).trim(), "欢迎使用 LeanDoc");
+      assert.equal((await host.page.textContent("#settingsDefaultAppButton")).trim(), "将 LeanDoc 设为 Word 文档的默认应用");
+    });
+  });
+
+  test("the panel and the button pass axe in every theme", async () => {
+    const axeSource = readFileSync(path.join(repositoryRoot, "node_modules", "axe-core", "axe.min.js"), "utf8");
+    const themes = [["system", "light"], ["system", "dark"], ["light", "light"], ["dark", "dark"], ["dim", "dark"], ["dusk", "dark"]];
+    for (const [theme, colorScheme] of themes) {
+      await withHost({ ...everything, theme, colorScheme }, async (host) => {
+        await host.send({ type: "firstRun", updateCheck: true, defaultApp: true });
+        await host.page.waitForSelector("#firstRunPanel:not([hidden])");
+        await openSettingsPanel(host);
+        await host.page.evaluate(axeSource);
+        const violations = await host.page.evaluate(async () => {
+          const result = await window.axe.run(["#firstRunPanel", "#settingsDefaultApp"], { resultTypes: ["violations"] });
+          return result.violations.map((violation) => `${violation.id}: ${violation.nodes.length}`);
+        });
+        assert.deepEqual(violations, [], `${theme} on a ${colorScheme} platform`);
+      });
+    }
+  });
+});
+
 describe("toolbar and tabs (LeanMark's layout)", () => {
   // LeanMark 0.6.0's toolbar and tab strip (assets/reader.css in the
   // leanmark repository): 56 px bar with 20 px sides, 40 px controls with

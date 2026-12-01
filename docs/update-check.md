@@ -17,7 +17,10 @@ design.
   once a day", unticked by default, and a note: "LeanDoc asks GitHub
   (api.github.com) for the number of its latest release. GitHub sees your IP
   address. Off unless you turn it on." The group is not there in a Store
-  install.
+  install. The first-run panel ([hosts.md](architecture/hosts.md), "First
+  run and the default app") asks the same question once, unticked, unless
+  the check is already on; Save with the box ticked turns the check on as
+  the setting does.
 - When the check finds a newer release, a quiet line under the toolbar says
   "Version X is available." with a button, "Open the release page", and a
   dismiss button. The line takes no focus and is announced once through the
