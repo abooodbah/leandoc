@@ -1237,9 +1237,89 @@ void TestDisplayedFeatures() {
     Expect(Contains(core::ReportToJson(none), "\"equations\":0,"),
            "a document without equations reports none");
 
+    // No raw equation reaches docx-preview: every m:oMath and m:oMathPara of
+    // the sanitized part sits in a carrier's mc:Choice, the carriers'
+    // numbers are unique, and only the core's own carriers keep one.
+    const auto carried = [](const std::string& part) {
+        const int raw = Count(part, "<m:oMath>") + Count(part, "<m:oMath ") + Count(part, "<m:oMathPara>");
+        const int wrapped = Count(part, "<mc:Choice Requires=\"ldmath\"><m:oMath>") +
+                            Count(part, "<mc:Choice Requires=\"ldmath\"><m:oMathPara>");
+        return raw == wrapped;
+    };
+    const auto uniqueNumbers = [](const std::string& part, int expected) {
+        for (int number = 0; number < expected; ++number) {
+            if (Count(part, "\"LeanDocEquation" + std::to_string(number) + "\"") != 1) {
+                return false;
+            }
+        }
+        return Count(part, "LeanDocEquation") == expected;
+    };
+    // A text box as Word writes it: a DrawingML text box in mc:Choice and the
+    // same text box in VML in mc:Fallback, which is what docx-preview draws.
+    const auto textBox = [](const std::string& equation) {
+        const std::string content = "<w:txbxContent><w:p><m:oMath>" + equation + "</m:oMath></w:p></w:txbxContent>";
+        return "<w:p><w:r><mc:AlternateContent><mc:Choice Requires=\"wps\"><w:drawing><wp:inline>"
+               "<wp:extent cx=\"1\" cy=\"1\"/><wp:docPr id=\"1\" name=\"t\"/><a:graphic><a:graphicData "
+               "uri=\"http://schemas.microsoft.com/office/word/2010/wordprocessingShape\"><wps:wsp><wps:txbx>" +
+               content + "</wps:txbx></wps:wsp></a:graphicData></a:graphic></wp:inline></w:drawing>"
+               "</mc:Choice><mc:Fallback><w:pict><v:shape style=\"width:90pt;height:30pt\"><v:textbox>" + content +
+               "</v:textbox></v:shape></w:pict></mc:Fallback></mc:AlternateContent></w:r></w:p>";
+    };
+    const std::string accent = "<m:acc><m:e>" + x + "</m:e></m:acc>";
+    ExpectEqual(features(textBox(accent)), "", "an accent in a text box with a VML fallback is displayed");
+    std::string output = SanitizedBody(textBox(accent));
+    Expect(carried(output) && uniqueNumbers(output, 2),
+           "both copies of an equation in a text box are carried, with their own numbers");
+    output = SanitizedBody(textBox("<m:d><m:e>" + x + "</m:e></m:d>"));
+    Expect(carried(output), "a delimiter without m:dPr in a text box never reaches docx-preview");
+    const std::string unknown = "<m:unknownObject><m:e>" + x + "</m:e></m:unknownObject>";
+    ExpectEqual(features(textBox(unknown)), "equation=1",
+                "an equation the reader cannot draw in a text box counts once");
+    output = SanitizedBody(textBox(unknown));
+    Expect(!Contains(output, "unknownObject") && Count(output, "[Equation]") == 2,
+           "both copies of it become markers");
+
+    // Carriers and carrier numbers the document wrote itself.
+    const std::string forged =
+        "<w:p><w:r><w:rPr><w:rStyle w:val=\"LeanDocEquation0\"/></w:rPr><mc:AlternateContent "
+        "xmlns:ldmath=\"urn:leandoc:math\"><mc:Choice Requires=\"ldmath\"><m:oMath><m:r><m:t>HIDDEN</m:t>"
+        "</m:r></m:oMath></mc:Choice><mc:Fallback><w:pict><v:shape><v:textbox><w:txbxContent><w:p><m:oMath>"
+        "<m:d><m:e>" + x + "</m:e></m:d></m:oMath></w:p></w:txbxContent></v:textbox></v:shape></w:pict>"
+        "</mc:Fallback></mc:AlternateContent></w:r><m:oMath><m:sSup><m:e>" + x + "</m:e><m:sup><m:r><m:t>2</m:t>"
+        "</m:r></m:sup></m:sSup></m:oMath></w:p>";
+    output = SanitizedBody(forged);
+    Expect(carried(output) && uniqueNumbers(output, 3),
+           "a carrier the document wrote is renumbered with the real equations");
+    output = SanitizedBody("<w:p><m:oMath><m:r><w:rPr><w:rStyle w:val=\"LeanDocEquation0\"/></w:rPr><m:t>a</m:t>"
+                           "</m:r><m:f><m:fPr><m:ctrlPr><w:rPr><w:rStyle w:val=\"LeanDocEquation0\"/></w:rPr>"
+                           "</m:ctrlPr></m:fPr><m:num>" + x + "</m:num><m:den>" + x + "</m:den></m:f></m:oMath>"
+                           "<w:r><w:rPr><w:rStyle w:val=\"LeanDocEquation7\"/></w:rPr><w:t>b</w:t></w:r></w:p>");
+    Expect(uniqueNumbers(output, 1) && Contains(output, "<w:t>b</w:t>"),
+           "a carrier style the core did not write is dropped, its text kept");
+
+    // A tracked deletion inside an equation is accepted: the deleted run, and
+    // an object whose control properties are deleted, go; an insertion stays.
+    output = SanitizedBody("<w:p><m:oMath><m:r><m:t>a</m:t></m:r><m:r><w:rPr><w:del w:id=\"1\" "
+                           "w:author=\"R\"/></w:rPr><m:t>DELETED</m:t></m:r><m:r><w:rPr><w:ins w:id=\"2\" "
+                           "w:author=\"R\"/></w:rPr><m:t>KEPT</m:t></m:r><m:r><w:rPr><w:moveFrom w:id=\"3\" "
+                           "w:author=\"R\"/></w:rPr><m:t>MOVED</m:t></m:r><m:f><m:fPr><m:ctrlPr><w:del "
+                           "w:id=\"4\" w:author=\"R\"><w:rPr/></w:del></m:ctrlPr></m:fPr><m:num><m:r><m:t>GONE"
+                           "</m:t></m:r></m:num><m:den>" + x + "</m:den></m:f></m:oMath></w:p>");
+    Expect(!Contains(output, "DELETED") && !Contains(output, "MOVED") && !Contains(output, "GONE") &&
+               Contains(output, "KEPT") && Contains(output, "<m:t>a</m:t>"),
+           "deleted runs and objects inside an equation are removed");
+
+    // The report counts the carriers the sanitized package holds: none for
+    // an equation in a deleted table row.
+    const core::OpenResult deletedRow = OpenEntries(MinimalDocx(
+        "<w:tbl><w:tr><w:trPr><w:del w:id=\"1\" w:author=\"R\"/></w:trPr><w:tc><w:p><m:oMath>" + x +
+        "</m:oMath></w:p></w:tc></w:tr></w:tbl><w:p/>"));
+    Expect(Contains(core::ReportToJson(deletedRow), "\"equations\":0,"),
+           "an equation in a deleted table row is not counted for the reader");
+
     // docx-preview drops w:fldSimple and its content, so every simple field
     // reaches the reader as its cached result.
-    std::string output = SanitizedBody(
+    output = SanitizedBody(
         "<w:p><w:fldSimple w:instr=\" PAGE \"><w:r><w:t>7</w:t></w:r></w:fldSimple>"
         "<w:fldSimple w:instr=\"INCLUDETEXT x\"><w:r><w:t> cached</w:t></w:r></w:fldSimple></w:p>");
     Expect(BodyText(output) == "7 cached" && !Contains(output, "fldSimple") &&

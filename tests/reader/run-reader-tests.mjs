@@ -37,7 +37,7 @@ import { ARABIC_TEXT, LATIN_TEXT, MONO_TEXT, makeFontsBoxesDocx } from "./make-f
 import { makeClippedRowDocx, makeEmptyTableDocx, makeExactRowDocx, makePaddedRowDocx, makeTallRowDocx } from "./make-table-geometry-docx.mjs";
 import { makeColumnBreakDocx } from "./make-column-break-docx.mjs";
 import { makeListLabelDocx } from "./make-list-label-docx.mjs";
-import { makeMathDocx, makePlainDocx, makeTallEquationDocx } from "./make-math-docx.mjs";
+import { makeHijackedDocx, makeMathDocx, makePlainDocx, makeTallEquationDocx, makeUndrawableDocx } from "./make-math-docx.mjs";
 
 const screenshotDirectory = path.join(repositoryRoot, "artifacts", "reader-screenshots");
 let browser;
@@ -2712,12 +2712,22 @@ describe("equations are drawn as MathML (assets/math.js)", () => {
         selection.addRange(inside);
         const part = new DataTransfer();
         document.dispatchEvent(new ClipboardEvent("copy", { clipboardData: part, bubbles: true, cancelable: true }));
+        const display = document.createRange();
+        display.setStartBefore(Array.from(document.querySelectorAll("#docBody p")).find((p) => p.textContent.startsWith("runs: ")));
+        display.setEndAfter(Array.from(document.querySelectorAll("#docBody p")).find((p) => p.textContent.startsWith("E=mc2")));
         selection.removeAllRanges();
-        return { whole: data.getData("text/plain"), html: data.getData("text/html"), part: part.getData("text/plain") };
+        selection.addRange(display);
+        const lines = new DataTransfer();
+        document.dispatchEvent(new ClipboardEvent("copy", { clipboardData: lines, bubbles: true, cancelable: true }));
+        selection.removeAllRanges();
+        return { whole: data.getData("text/plain"), html: data.getData("text/html"), part: part.getData("text/plain"),
+          lines: lines.getData("text/plain") };
       });
       assert.equal(copied.whole, "sSubSup: xi2", "a selected paragraph copies the equation's characters, not one line per token");
       assert.match(copied.html, /<math>/, "the rich copy keeps the MathML");
       assert.equal(copied.part, "xi2");
+      assert.equal(copied.lines, "runs: ab12.5+\u0393\u211dif text\ncolor: y\nE=mc2\nF=ma",
+        "paragraphs and an equation paragraph's lines copy on lines of their own");
     });
   });
 
@@ -2751,6 +2761,38 @@ describe("equations are drawn as MathML (assets/math.js)", () => {
     });
   });
 
+  // The core hands over only what the reader can draw, but a carrier the
+  // page still cannot draw (no equation in it, or too large) keeps its
+  // marker, and the fidelity bar counts it, so the bar stays true.
+  test("an equation the page cannot draw keeps its marker and is counted in the fidelity bar", async () => {
+    await withHost({}, async (host) => {
+      const { bytes, report } = await makeUndrawableDocx();
+      await host.openDocument({ bytes, report, fileName: "undrawable.docx" });
+      const result = await host.page.evaluate(() => ({
+        maths: Array.from(document.querySelectorAll("#docBody math")).map((math) => math.textContent),
+        markers: (document.getElementById("docBody").textContent.match(/\[Equation\]/g) || []).length,
+        bar: document.getElementById("fidelityBar").hidden ? "" : document.getElementById("fidelityText").textContent
+      }));
+      assert.deepEqual(result.maths, ["y=1"], "the drawable equation is drawn");
+      assert.equal(result.markers, 2, "the other two keep their markers");
+      assert.equal(result.bar, "This document contains 2 equations that LeanDoc does not display.");
+    });
+  });
+
+  test("a carrier number written inside an equation, or twice, draws only the carrier's own equation", async () => {
+    await withHost({}, async (host) => {
+      const { bytes, report } = await makeHijackedDocx();
+      await host.openDocument({ bytes, report, fileName: "hijacked.docx" });
+      const result = await host.page.evaluate(() => ({
+        maths: Array.from(document.querySelectorAll("#docBody math")).map((math) => math.textContent),
+        text: document.getElementById("docBody").textContent
+      }));
+      assert.deepEqual(result.maths, ["x2y1z", "x2y1z"], "both runs numbered 0 draw the first carrier's equation");
+      assert.ok(!result.text.includes("HIDDEN"), "a second carrier with the same number never shows");
+      assert.ok(!result.text.includes("[Equation]"));
+    });
+  });
+
   // math.js throws for every document: each equation keeps its marker, and
   // the document renders all the same.
   test("a failure in the equation code leaves the markers and renders the document", async () => {
@@ -2770,6 +2812,9 @@ describe("equations are drawn as MathML (assets/math.js)", () => {
       assert.equal(result.state, "ready");
       assert.equal(result.maths, 0);
       assert.ok(result.markers >= 30, `${result.markers} markers`);
+      const bar = await host.page.evaluate(() => document.getElementById("fidelityText").textContent);
+      assert.match(bar, new RegExp(`${result.markers} equations that LeanDoc does not display`),
+        "the fidelity bar counts every marker");
       await assertClean(host);
     } finally {
       await host.close();

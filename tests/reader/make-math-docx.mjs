@@ -195,6 +195,47 @@ export function makeTallEquationDocx({ fillerLines = 50, raw = false } = {}) {
   return packageDocx(filler + tall + paragraph("The line after the tall equation."), "", raw);
 }
 
+// Equations the page cannot draw: a carrier with no equation in it, and one
+// whose single run holds 300,000 characters, beside one it draws. Each of
+// the first two keeps its "[Equation]" marker.
+export async function makeUndrawableDocx() {
+  const huge = mathRun("x".repeat(300000));
+  const body = `<w:p><w:r><w:t xml:space="preserve">drawn: </w:t></w:r>${carrier(`<m:oMath>${mathRun("y=1")}</m:oMath>`, 0)}</w:p>` +
+    `<w:p><w:r><w:t xml:space="preserve">empty: </w:t></w:r><w:r><w:rPr><w:rStyle w:val="LeanDocEquation1"/></w:rPr>` +
+    `<mc:AlternateContent xmlns:mc="${MC}" xmlns:ldmath="urn:leandoc:math"><mc:Choice Requires="ldmath"><w:r><w:t>none</w:t></w:r>` +
+    `</mc:Choice><mc:Fallback><w:t>[Equation]</w:t></mc:Fallback></mc:AlternateContent></w:r></w:p>` +
+    `<w:p><w:r><w:t xml:space="preserve">huge: </w:t></w:r>${carrier(`<m:oMath>${huge}</m:oMath>`, 2)}</w:p>`;
+  return rawPackage(body, 2);
+}
+
+// Carrier numbers written where the core never writes them: inside the
+// equation (a run's and an object's properties), and a second carrier with
+// the same number. The reader draws each carrier's own equation, once.
+export async function makeHijackedDocx() {
+  const forgedStyle = '<w:rPr><w:rStyle w:val="LeanDocEquation0"/></w:rPr>';
+  const own = `<m:oMath><m:sSup><m:e>${x}</m:e><m:sup>${mathRun("2")}</m:sup></m:sSup>` +
+    `<m:r>${forgedStyle}<m:t>y</m:t></m:r><m:f><m:fPr><m:ctrlPr>${forgedStyle}</m:ctrlPr></m:fPr>` +
+    `<m:num>${mathRun("1")}</m:num><m:den>${mathRun("z")}</m:den></m:f></m:oMath>`;
+  const body = `<w:p><w:r><w:t xml:space="preserve">own: </w:t></w:r>${carrier(own, 0)}</w:p>` +
+    `<w:p><w:r><w:t xml:space="preserve">second: </w:t></w:r>${carrier(`<m:oMath>${mathRun("HIDDEN")}</m:oMath>`, 0)}</w:p>`;
+  return rawPackage(body, 2);
+}
+
+async function rawPackage(body, equations) {
+  const zip = new JSZip();
+  const options = { date: FIXED_DATE };
+  zip.file("[Content_Types].xml", CONTENT_TYPES.replace(/<Override PartName="\/word\/header1\.xml"[^>]*\/>\n?/, ""), options);
+  zip.file("_rels/.rels", ROOT_RELS, options);
+  zip.file("word/document.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="${W}" xmlns:r="${R}" xmlns:m="${MATH}"><w:body>${body}<w:sectPr><w:pgSz w:w="12240" w:h="15840"/>` +
+    `<w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr></w:body></w:document>`, options);
+  zip.file("word/_rels/document.xml.rels", DOCUMENT_RELS.replace(/<Relationship Id="rId3"[^>]*\/>\n?/, ""), options);
+  zip.file("word/styles.xml", STYLES, options);
+  zip.file("word/settings.xml", SETTINGS, options);
+  const bytes = await zip.generateAsync({ type: "nodebuffer", compression: "DEFLATE" });
+  return { bytes, report: report(bytes, equations) };
+}
+
 // Plain paragraphs only, for the check that a document without equations
 // never loads the equation code.
 export function makePlainDocx() {
