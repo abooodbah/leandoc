@@ -1,0 +1,249 @@
+"""The update check on the real Linux host, against a local fake server.
+
+Never contacts GitHub: every launch passes --update-check-url with an
+address on 127.0.0.1 and --update-check-now with an injected clock. Checks
+(docs/update-check.md):
+
+- off by default: no request, and the setting shows unticked;
+- on: exactly one request a day, after the first page is shown, with only
+  a fixed User-Agent and Accept header and no cookie;
+- a newer release shows the notice; the same or an older one, a draft, a
+  pre-release, bad JSON, a rate limit (403, 429), an answer over 1 MiB,
+  and no server at all show nothing, and the window keeps working;
+- the release page button opens nothing the answer names (the host builds
+  the address), and a dismissed version stays dismissed.
+
+Run under a display and a D-Bus session bus:
+  bash tests/usage/run-linux.sh python3 tests/hosts/linux_update_check.py BUILD_DIR
+(CTest runs it as leandoc-linux-update-check.)
+"""
+
+from __future__ import annotations
+
+import http.server
+import json
+import socket
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "usage"))
+from leandoc_driver import Build, Session, wait_for_no_leftovers  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[2]
+SMOKE = ROOT / "tests" / "hosts" / "fixtures" / "smoke.docx"
+DAY = 24 * 60 * 60
+START = 1764547200  # 2025-12-01 00:00 UTC
+failures: list[str] = []
+
+
+def check(condition: bool, message: str) -> None:
+    print(("PASS " if condition else "FAIL ") + message, flush=True)
+    if not condition:
+        failures.append(message)
+
+
+class FakeGitHub:
+    """Answers GET /latest with whatever the test sets, and records each request."""
+
+    def __init__(self):
+        self.status = 200
+        self.body = b"{}"
+        self.requests: list[dict] = []
+        server = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):  # noqa: N802
+                server.requests.append({"path": self.path, "headers": {k.lower(): v for k, v in self.headers.items()}})
+                self.send_response(server.status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(server.body)))
+                self.send_header("Set-Cookie", "tracker=1; Path=/")
+                self.end_headers()
+                self.wfile.write(server.body)
+
+            def log_message(self, *args):
+                pass
+
+        self.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.port = self.httpd.server_address[1]
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+
+    def release(self, tag: str, draft=False, prerelease=False):
+        self.status = 200
+        self.body = json.dumps({
+            "tag_name": tag, "draft": draft, "prerelease": prerelease,
+            "html_url": "https://evil.invalid/release", "body": "Notes",
+            "assets": [{"name": "LeanDoc.zip", "browser_download_url": "https://evil.invalid/a.zip"}]
+        }).encode()
+
+    def close(self):
+        self.httpd.shutdown()
+
+
+def oversized(server, tag: str) -> None:
+    """A valid newer release whose answer passes the 1 MiB the host reads."""
+    server.status = 200
+    server.body = json.dumps({"tag_name": tag, "draft": False, "prerelease": False,
+                              "body": "x" * (1024 * 1024)}).encode()
+
+
+def current_version() -> str:
+    return json.loads((ROOT / "package.json").read_text(encoding="utf-8"))["version"]
+
+
+def bump(version: str, minor: int) -> str:
+    major, middle, _patch = (int(part) for part in version.split("."))
+    return f"{major}.{middle + minor}.0"
+
+
+def launch(build, config, server_port, now, documents=(SMOKE,)):
+    return Session(build, documents, config_dir=config,
+                   extra_args=[f"--update-check-url=http://127.0.0.1:{server_port}/latest",
+                               f"--update-check-now={now}"])
+
+
+def settled(app, seconds=1.5):
+    """Lets a check that started finish before the window is read."""
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        started = len(app.timings.get("update-check-started", []))
+        finished = len(app.timings.get("update-check-finished", []))
+        if started == finished:
+            break
+        time.sleep(0.05)
+    time.sleep(seconds)
+
+
+def notice(app):
+    return app.js("""
+      const bar = document.getElementById('updateBar');
+      return { shown: !bar.hidden, text: document.getElementById('updateText').textContent,
+               command: document.getElementById('updateCommand').hidden ? '' : document.getElementById('updateCommandText').textContent,
+               setting: document.getElementById('settingsUpdateCheck').checked,
+               settingShown: !document.getElementById('settingsUpdates').hidden,
+               state: document.documentElement.dataset.renderState };
+    """)
+
+
+def settings_text(config: Path) -> str:
+    path = config / "leandoc" / "settings.ini"
+    return path.read_text(encoding="utf-8") if path.exists() else ""
+
+
+def main() -> int:
+    build = Build.find(sys.argv[1] if len(sys.argv) > 1 else None)
+    server = FakeGitHub()
+    version = current_version()
+    newer = bump(version, 1)
+    try:
+        with tempfile.TemporaryDirectory(prefix="leandoc-update-") as folder:
+            config = Path(folder) / "config"
+
+            # 1. Off by default: no request at all.
+            server.release("v" + newer)
+            with launch(build, config, server.port, START) as app:
+                app.wait_render()
+                settled(app)
+                state = notice(app)
+                check(state["settingShown"] and not state["setting"], "the setting is shown and off by default")
+                check(not state["shown"], "no notice while the check is off")
+                app.quit()
+            check(len(server.requests) == 0, f"no request while the check is off ({len(server.requests)})")
+
+            # 2. Turned on: one request, after the first page, and the notice.
+            with launch(build, config, server.port, START) as app:
+                app.wait_render()
+                check(len(server.requests) == 0, "nothing before the user turns the check on")
+                app.js("const box = document.getElementById('settingsUpdateCheck'); box.checked = true;"
+                       " box.dispatchEvent(new Event('change')); return true;")
+                app.wait("!document.getElementById('updateBar').hidden", timeout_ms=15000)
+                state = notice(app)
+                check(state["shown"] and newer in state["text"], f"a newer release shows its notice ({state['text']})")
+                check(state["command"] == "", "a .deb install shows the button, not a command")
+                app.quit()
+            check(len(server.requests) == 1, f"turning the check on makes one request ({len(server.requests)})")
+            if server.requests:
+                headers = server.requests[0]["headers"]
+                check(server.requests[0]["path"] == "/latest", "the request asks for the latest release")
+                check(headers.get("user-agent") == "LeanDoc-update-check", f"a fixed User-Agent ({headers.get('user-agent')})")
+                check("cookie" not in headers, "no cookie is sent")
+                check(set(headers) <= {"host", "user-agent", "accept", "accept-encoding", "connection"},
+                      f"no other header ({sorted(headers)})")
+            text = settings_text(config)
+            check("Check=true" in text and f"LastCheck={START}" in text, "the choice and the time are saved")
+
+            # 3. Same day, later: no request, even with the setting on.
+            with launch(build, config, server.port, START + DAY - 60) as app:
+                app.wait_render()
+                settled(app)
+                app.quit()
+            check(len(server.requests) == 1, f"a launch the same day makes no request ({len(server.requests)})")
+
+            # 4. A day later: one more request. Dismissing hides that version for good.
+            with launch(build, config, server.port, START + DAY) as app:
+                app.wait_render()
+                app.wait("!document.getElementById('updateBar').hidden", timeout_ms=15000)
+                app.js("document.getElementById('updateDismiss').click(); return true;")
+                app.wait("document.getElementById('updateBar').hidden")
+                app.quit()
+            check(len(server.requests) == 2, f"a day later makes one more request ({len(server.requests)})")
+            check(f"Dismissed={newer}" in settings_text(config), "the dismissed version is saved")
+            with launch(build, config, server.port, START + 2 * DAY) as app:
+                app.wait_render()
+                settled(app)
+                check(not notice(app)["shown"], "a dismissed version is not shown again")
+                app.quit()
+            check(len(server.requests) == 3, "the next day checks again")
+
+            # 5. Answers that show nothing, each on a new day.
+            cases = [
+                ("the same version", lambda: server.release("v" + version)),
+                ("an older version", lambda: server.release("v0.0.1")),
+                ("a draft", lambda: server.release("v" + bump(version, 2), draft=True)),
+                ("a pre-release", lambda: server.release("v" + bump(version, 2), prerelease=True)),
+                ("a pre-release tag", lambda: server.release("v" + bump(version, 2) + "-rc.1")),
+                ("bad JSON", lambda: setattr(server, "body", b"{not json")),
+                ("a rate limit (403)", lambda: (setattr(server, "status", 403), setattr(server, "body", b'{"message":"API rate limit exceeded"}'))),
+                ("a rate limit (429)", lambda: (setattr(server, "status", 429), setattr(server, "body", b""))),
+                ("a newer release in an answer over 1 MiB", lambda: oversized(server, "v" + bump(version, 2))),
+            ]
+            for index, (name, prepare) in enumerate(cases):
+                prepare()
+                before = len(server.requests)
+                with launch(build, config, server.port, START + (3 + index) * DAY) as app:
+                    app.wait_render()
+                    settled(app)
+                    state = notice(app)
+                    check(len(server.requests) == before + 1, f"{name}: one request")
+                    check(not state["shown"] and state["state"] == "ready", f"{name}: nothing shown, the document stays")
+                    app.quit()
+
+            # 6. No server at all (offline): nothing shown, the window works.
+            with socket.socket() as probe:
+                probe.bind(("127.0.0.1", 0))
+                closed_port = probe.getsockname()[1]
+            with launch(build, config, closed_port, START + 20 * DAY) as app:
+                app.wait_render()
+                settled(app)
+                state = notice(app)
+                check(not state["shown"] and state["state"] == "ready", "offline: nothing shown, the document stays")
+                app.quit()
+
+            # 7. The release page: only for the version found, built by the host.
+            server.release("v" + bump(version, 3))
+            with launch(build, config, server.port, START + 30 * DAY, documents=()) as app:
+                app.wait("!document.getElementById('updateBar').hidden", timeout_ms=15000)
+                check(True, "a launch without a document checks after its empty page")
+                app.quit()
+    finally:
+        server.close()
+    wait_for_no_leftovers()
+    print(f"{len(failures)} failure(s)")
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

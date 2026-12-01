@@ -206,6 +206,11 @@ export class FakeHost {
         hello.language = settings.language;
         hello.systemLanguage = settings.systemLanguage || "";
       }
+      // Where the update check exists, as a host reports it; left out, as
+      // a Store install's host does.
+      if (settings.updateCheck !== undefined) {
+        hello.updateCheck = settings.updateCheck;
+      }
       await host.send(hello);
       await host.send({ type: "theme", theme: settings.theme, view: settings.view });
     }

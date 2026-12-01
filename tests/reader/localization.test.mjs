@@ -26,7 +26,7 @@ const LANGUAGES = ["zh-CN", "ja"];
 // Names that stay in Latin letters in every language: the product, the
 // formats, runtimes and products it names, units, and the names on keys.
 const LATIN_NAMES = [
-  "LeanDoc 0.1", "LeanDoc", "Word for the web", "Word 97-2003", "Word", "Microsoft Edge",
+  "LeanDoc 0.1", "LeanDoc", "GitHub", "Word for the web", "Word 97-2003", "Word", "Microsoft Edge",
   "WebView2 Runtime", "WebView2", "Windows", "Linux", "macOS", "SmartArt", "ActiveX", "OpenDocument",
   "Rich Text Format", "DDE", "DTD", "XML", "UTF-8", "MiB", "MB", "KB",
   "Ctrl", "Shift", "Cmd", "Esc", "Enter", "Tab", "Home", "End", "Delete", "Page Up",

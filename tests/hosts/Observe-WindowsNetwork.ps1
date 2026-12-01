@@ -15,6 +15,12 @@ param(
 # name; a remote address other than loopback fails the run too. Polling can
 # miss a connection shorter than one interval; the largest gap between
 # sample starts is recorded. Writes network-windows.json and .md.
+#
+# Every fixture runs with the optional update check off, its default
+# (UpdateCheck 0 under HKCU\Software\LeanDoc). Then the check is turned on
+# against a fake server on 127.0.0.1 (never GitHub), with the clock injected
+# by --update-check-now: a first launch makes exactly one request, a launch
+# an hour later none, and a launch a day later one more (docs/update-check.md).
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -34,6 +40,13 @@ foreach ($left in @(Get-LeanDocProcessesByPath -ExePath $ExePath)) {
     Stop-LeanDocTestProcessTree -RootProcess $left
 }
 $fixtures = @(Get-ChildItem -LiteralPath (Join-Path $testsRoot 'fixtures\security') -Filter *.docx | Sort-Object Name)
+
+# The update check is off unless the user turns it on; the fixtures run with
+# it off, as a new install has it.
+$settingsKey = 'HKCU:\Software\LeanDoc'
+if (-not (Test-Path -LiteralPath $settingsKey)) { New-Item -Path $settingsKey | Out-Null }
+$savedUpdateCheck = (Get-ItemProperty -LiteralPath $settingsKey -ErrorAction SilentlyContinue).PSObject.Properties['UpdateCheck']
+Set-ItemProperty -LiteralPath $settingsKey -Name 'UpdateCheck' -Type DWord -Value 0
 
 function Test-Loopback([string]$Address) {
     return $Address -in @('127.0.0.1', '::1', '0.0.0.0', '::') -or $Address.StartsWith('127.')
@@ -102,6 +115,108 @@ foreach ($fixture in $fixtures) {
         $largestGap, $processNames.Count, $attributed.Count)
 }
 
+# The update check turned on, against a fake GitHub on 127.0.0.1 that
+# records every request and answers with a newer release.
+$serverScript = {
+    param([string]$LogPath, [string]$PortPath)
+    $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
+    $listener.Start()
+    Set-Content -LiteralPath $PortPath -Value ([string]$listener.LocalEndpoint.Port) -Encoding ascii
+    $body = [Text.Encoding]::UTF8.GetBytes('{"tag_name":"v99.0.0","draft":false,"prerelease":false,"html_url":"https://evil.invalid/"}')
+    while ($true) {
+        $client = $listener.AcceptTcpClient()
+        try {
+            $stream = $client.GetStream()
+            $reader = [System.IO.StreamReader]::new($stream, [Text.Encoding]::ASCII)
+            $lines = @()
+            while ($true) {
+                $line = $reader.ReadLine()
+                if ($null -eq $line -or $line -eq '') { break }
+                $lines += $line
+            }
+            Add-Content -LiteralPath $LogPath -Value (($lines -join ' | ') + "`n") -Encoding utf8
+            $header = "HTTP/1.1 200 OK`r`nContent-Type: application/json`r`nSet-Cookie: tracker=1`r`nContent-Length: $($body.Length)`r`nConnection: close`r`n`r`n"
+            $headerBytes = [Text.Encoding]::ASCII.GetBytes($header)
+            $stream.Write($headerBytes, 0, $headerBytes.Length)
+            $stream.Write($body, 0, $body.Length)
+            $stream.Flush()
+        } finally {
+            $client.Close()
+        }
+    }
+}
+$requestLog = Join-Path $out 'update-requests.log'
+$portFile = Join-Path $out 'update-port.txt'
+Remove-Item -LiteralPath $requestLog, $portFile -Force -ErrorAction SilentlyContinue
+$server = Start-Job -ScriptBlock $serverScript -ArgumentList $requestLog, $portFile
+$updateRows = @()
+try {
+    $portDeadline = [DateTime]::UtcNow.AddSeconds(30)
+    while (-not (Test-Path -LiteralPath $portFile) -and [DateTime]::UtcNow -lt $portDeadline) { Start-Sleep -Milliseconds 100 }
+    if (-not (Test-Path -LiteralPath $portFile)) { throw 'The fake update server did not start.' }
+    $port = [int](Get-Content -LiteralPath $portFile -Raw).Trim()
+    Set-ItemProperty -LiteralPath $settingsKey -Name 'UpdateCheck' -Type DWord -Value 1
+    Remove-ItemProperty -LiteralPath $settingsKey -Name 'UpdateCheckLast', 'UpdateDismissed' -ErrorAction SilentlyContinue
+    $start = 1764547200
+    $smoke = Join-Path $testsRoot 'hosts\fixtures\smoke.docx'
+    $launches = @(
+        @{ name = 'first launch'; now = $start; expected = 1 },
+        @{ name = 'an hour later'; now = $start + 3600; expected = 1 },
+        @{ name = 'a day later'; now = $start + 86400; expected = 2 }
+    )
+    foreach ($launch in $launches) {
+        [void](Wait-WebView2Idle -TimeoutSeconds 30)
+        $info = [System.Diagnostics.ProcessStartInfo]::new()
+        $info.FileName = $ExePath
+        # The check starts after the first page is shown; --exit-after-render
+        # quits 3 s after it, which leaves the local request ample time.
+        $info.Arguments = ('--exit-after-render=3000 --update-check-url=http://127.0.0.1:{0}/latest --update-check-now={1} -- "{2}"' -f $port, $launch.now, $smoke)
+        $info.UseShellExecute = $false
+        $info.WorkingDirectory = Split-Path -Parent $ExePath
+        $process = [System.Diagnostics.Process]::Start($info)
+        $remoteSeen = @()
+        try {
+            $deadline = [DateTime]::UtcNow.AddSeconds(30)
+            while (-not $process.HasExited -and [DateTime]::UtcNow -lt $deadline) {
+                $own = @(Get-NetTCPConnection -ErrorAction SilentlyContinue | Where-Object { [int]$_.OwningProcess -eq $process.Id })
+                $remoteSeen += @($own | Where-Object { -not (Test-Loopback ([string]$_.RemoteAddress)) } | ForEach-Object {
+                    '{0}:{1}' -f $_.RemoteAddress, $_.RemotePort })
+                Start-Sleep -Milliseconds $SampleIntervalMilliseconds
+            }
+            if (-not $process.HasExited) {
+                $problems += ('update check, {0}: LeanDoc did not exit within 30 s of launch' -f $launch.name)
+            }
+        } finally {
+            Stop-LeanDocTestProcessTree -RootProcess $process
+        }
+        $requests = @(if (Test-Path -LiteralPath $requestLog) { Get-Content -LiteralPath $requestLog | Where-Object { $_.Trim() } })
+        $updateRows += [pscustomobject]@{ launch = $launch.name; requests = $requests.Count; expected = $launch.expected }
+        Write-Host ('update check, {0}: {1} request(s) so far, {2} expected' -f $launch.name, $requests.Count, $launch.expected)
+        if ($requests.Count -ne $launch.expected) {
+            $problems += ('update check, {0}: {1} request(s) to the fake server, {2} expected' -f $launch.name, $requests.Count, $launch.expected)
+        }
+        if ($remoteSeen.Count -gt 0) {
+            $problems += ('update check, {0}: LeanDoc.exe reached {1}' -f $launch.name, (($remoteSeen | Sort-Object -Unique) -join ', '))
+        }
+    }
+    $logged = @(if (Test-Path -LiteralPath $requestLog) { Get-Content -LiteralPath $requestLog | Where-Object { $_.Trim() } })
+    foreach ($request in $logged) {
+        if ($request -notmatch '^GET /latest HTTP/1\.1 ' -or $request -notmatch '(?i)\| User-Agent: LeanDoc-update-check( \||$)' -or
+            $request -match '(?i)\| Cookie:') {
+            $problems += ('update check: unexpected request {0}' -f $request)
+        }
+    }
+} finally {
+    Stop-Job -Job $server -ErrorAction SilentlyContinue
+    Remove-Job -Job $server -Force -ErrorAction SilentlyContinue
+    if ($null -ne $savedUpdateCheck) {
+        Set-ItemProperty -LiteralPath $settingsKey -Name 'UpdateCheck' -Type DWord -Value ([int]$savedUpdateCheck.Value)
+    } else {
+        Remove-ItemProperty -LiteralPath $settingsKey -Name 'UpdateCheck' -ErrorAction SilentlyContinue
+    }
+    Remove-ItemProperty -LiteralPath $settingsKey -Name 'UpdateCheckLast', 'UpdateDismissed' -ErrorAction SilentlyContinue
+}
+
 $result = [pscustomobject]@{
     measure = 'S-02'
     executable = $ExePath
@@ -110,6 +225,7 @@ $result = [pscustomobject]@{
     pass = $problems.Count -eq 0
     problems = $problems
     rows = $rows
+    updateCheck = $updateRows
 }
 $result | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $out 'network-windows.json') -Encoding utf8
 $lines = @('| Fixture | Samples | Largest gap (ms) | Processes | Endpoints (process) |', '| --- | ---: | ---: | ---: | --- |')
@@ -118,7 +234,11 @@ foreach ($row in $rows) {
     $lines += ('| {0} | {1} | {2} | {3} | {4} |' -f $row.fixture, $row.samples, $row.largestGapMs, $row.processes, $endpoints)
 }
 $lines += ''
-$lines += $(if ($problems.Count) { 'Problems: ' + ($problems -join ' / ') } else { 'S-02 passed: LeanDoc.exe had no TCP connection or UDP endpoint, and no process reached a remote address.' })
+$lines += '| Update check (fake server, clock injected) | Requests so far | Expected |'
+$lines += '| --- | ---: | ---: |'
+foreach ($row in $updateRows) { $lines += ('| {0} | {1} | {2} |' -f $row.launch, $row.requests, $row.expected) }
+$lines += ''
+$lines += $(if ($problems.Count) { 'Problems: ' + ($problems -join ' / ') } else { 'S-02 passed: with the update check off LeanDoc.exe had no TCP connection or UDP endpoint, and no process reached a remote address; turned on, it made one request a day to the fake server and none elsewhere.' })
 Set-Content -LiteralPath (Join-Path $out 'network-windows.md') -Value ($lines -join "`n") -Encoding utf8
 if ($env:GITHUB_STEP_SUMMARY) { Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value ($lines -join "`n") }
 if ($problems.Count) { throw ('S-02 failed: ' + ($problems -join ' / ')) }

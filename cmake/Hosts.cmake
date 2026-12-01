@@ -256,11 +256,18 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
           COMMAND "${LEANDOC_XVFB_RUN_EXECUTABLE}" -a -s "-screen 0 1600x1200x24"
                   "${LEANDOC_PYTHON_EXECUTABLE}"
                   "${LEANDOC_ROOT}/tests/hosts/linux_regressions.py" "$<TARGET_FILE_DIR:leandoc>")
-        set_tests_properties(leandoc-linux-regressions PROPERTIES
+        # The optional update check against a fake server on 127.0.0.1,
+        # with the clock injected (docs/update-check.md). Never contacts GitHub.
+        add_test(
+          NAME leandoc-linux-update-check
+          COMMAND "${LEANDOC_XVFB_RUN_EXECUTABLE}" -a
+                  "${LEANDOC_PYTHON_EXECUTABLE}"
+                  "${LEANDOC_ROOT}/tests/hosts/linux_update_check.py" "$<TARGET_FILE_DIR:leandoc>")
+        set_tests_properties(leandoc-linux-regressions leandoc-linux-update-check PROPERTIES
           ENVIRONMENT "WEBKIT_DISABLE_COMPOSITING_MODE=1;GTK_A11Y=none"
           TIMEOUT 300)
       else()
-        message(STATUS "python3 or xdotool is missing; leandoc-linux-regressions is not added.")
+        message(STATUS "python3 or xdotool is missing; leandoc-linux-regressions and leandoc-linux-update-check are not added.")
       endif()
     endif()
   endif()
