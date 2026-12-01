@@ -48,6 +48,15 @@ LaunchOptions ParseArguments() {
                 continue;
             }
         }
+        if (!afterSeparator && argument.rfind(L"--update-check-", 0) == 0) {
+            const std::string narrow = leandoc::windows_host::WideToUtf8(argument);
+            if (const auto endpoint = leandoc::update::ParseTestUrlFlag(narrow)) {
+                options.updateEndpoint = endpoint;
+            } else if (const auto now = leandoc::update::ParseTestNowFlag(narrow)) {
+                options.updateNow = now;
+            }
+            continue;
+        }
         if (!afterSeparator && !argument.empty() && argument.front() == L'-') {
             continue;
         }

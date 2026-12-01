@@ -16,6 +16,7 @@
 #include "core/DocCore.h"
 #include "core/InterfaceText.h"
 #include "core/ReaderSettings.h"
+#include "core/UpdateCheck.h"
 
 namespace leandoc::linux_host {
 
@@ -25,6 +26,9 @@ struct HostOptions {
     std::optional<unsigned> exitAfterRenderMs;
     // --test-script FILE: commands that drive the window (TestHooks.h).
     std::optional<std::filesystem::path> testScript;
+    // --update-check-url and --update-check-now (core/UpdateCheck.h).
+    std::optional<update::LocalEndpoint> updateEndpoint;
+    std::optional<std::int64_t> updateNow;
 };
 
 // One LeanDoc window. Every document is a tab of it: GApplication forwards a
@@ -90,6 +94,16 @@ private:
     void SendTabs();
     void SendEmpty();
     void SendStatus(std::string_view message, std::string_view tone = "info");
+
+    // The optional update check (docs/update-check.md).
+    void SendUpdate();
+    void MaybeCheckForUpdate();
+    void FinishUpdateCheck(const std::string* body);
+    void OpenRelease(std::string_view version);
+    void DismissUpdate(std::string_view version);
+    std::int64_t UpdateClock() const;
+    static void OnUpdateRequest(GTask* task, gpointer source, gpointer data, GCancellable* cancel);
+    static void OnUpdateFinished(GObject* source, GAsyncResult* result, gpointer data);
 
     void LoadSettings();
     void LoadSavedSettings();
@@ -241,6 +255,20 @@ private:
     std::string systemLanguage_;
     std::vector<std::string> recent_;
     EditorChoice editor_;
+
+    // Update check: the saved choice (off unless the user turns it on), when
+    // the last check started, the version the user dismissed, and what this
+    // session found. The request runs once per session at most, after the
+    // first page is shown.
+    bool updateEnabled_ = false;
+    std::int64_t updateLastCheck_ = 0;
+    std::string updateDismissed_;
+    std::optional<update::Version> updateFound_;
+    bool firstPageShown_ = false;
+    bool updateStarted_ = false;
+    GCancellable* updateCancel_ = nullptr;
+    std::optional<update::LocalEndpoint> updateEndpoint_;
+    std::optional<std::int64_t> updateNow_;
 
     bool readerReady_ = false;
     bool smokeTest_ = false;

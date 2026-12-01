@@ -66,6 +66,22 @@ bool ParseArguments(int argc, char** argv, ApplicationState* state, bool* showHe
             state->options.exitAfterRenderMs = milliseconds;
             continue;
         }
+        if (!afterSeparator && argument.rfind(leandoc::update::kTestUrlFlag, 0) == 0) {
+            state->options.updateEndpoint = leandoc::update::ParseTestUrlFlag(argument);
+            if (!state->options.updateEndpoint) {
+                std::cerr << "--update-check-url accepts only http://127.0.0.1:PORT/PATH.\n";
+                return false;
+            }
+            continue;
+        }
+        if (!afterSeparator && argument.rfind(leandoc::update::kTestNowFlag, 0) == 0) {
+            state->options.updateNow = leandoc::update::ParseTestNowFlag(argument);
+            if (!state->options.updateNow) {
+                std::cerr << "--update-check-now needs whole seconds since 1970.\n";
+                return false;
+            }
+            continue;
+        }
         if (!afterSeparator && !argument.empty() && argument.front() == '-') {
             std::cerr << "Unknown option: " << argument << '\n';
             return false;

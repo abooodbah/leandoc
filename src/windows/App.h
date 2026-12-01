@@ -2,6 +2,7 @@
 
 #include "core/InterfaceText.h"
 #include "core/ReaderSettings.h"
+#include "core/UpdateCheck.h"
 
 #include <windows.h>
 #include <wrl.h>
@@ -24,6 +25,9 @@ struct LaunchOptions {
     bool smokeTest = false;
     // --exit-after-render=MS: close MS milliseconds after the first rendered.
     std::optional<unsigned> exitAfterRenderMs;
+    // --update-check-url and --update-check-now (core/UpdateCheck.h).
+    std::optional<update::LocalEndpoint> updateEndpoint;
+    std::optional<std::int64_t> updateNow;
 };
 
 class LeanDocApp {
@@ -68,6 +72,10 @@ private:
     static constexpr UINT kSmokeTimeoutMs = 18000;
     static constexpr UINT kOpenPendingMessage = WM_APP + 1;
     static constexpr UINT kRecreateWebViewMessage = WM_APP + 2;
+    // An update check finished; lParam is a std::string* with the answer's
+    // body, or null (UpdateCheck below).
+    static constexpr UINT kUpdateFinishedMessage = WM_APP + 3;
+    static constexpr UINT kUpdateCheckMessage = WM_APP + 4;
     static constexpr std::size_t kMaximumTabs = 64;
     static constexpr std::size_t kMaximumRecent = 10;
 
@@ -112,6 +120,14 @@ private:
     void SendTabs();
     void SendEmpty();
     void SendStatus(std::string_view message, const char* tone = "info");
+
+    // The optional update check (docs/update-check.md).
+    void DetectInstallSource();
+    void SendUpdate();
+    void MaybeCheckForUpdate();
+    void FinishUpdateCheck(const std::string* body);
+    void OpenRelease(const std::string& version);
+    void DismissUpdate(const std::string& version);
     void HandleWebMessage(ICoreWebView2WebMessageReceivedEventArgs* arguments);
     void HandleRendered(const host_json::Object& message, bool failed);
     void HandleLink(const std::string& href);
@@ -173,6 +189,19 @@ private:
     std::string systemLanguage_;
     std::vector<std::wstring> recent_;
     EditorChoice editor_;
+
+    // Update check: where this copy came from (the Store has no check), the
+    // saved choice (off unless the user turns it on), when the last check
+    // started, the version the user dismissed, and what this session found.
+    update::InstallSource installSource_ = update::InstallSource::Unknown;
+    bool updateEnabled_ = false;
+    std::int64_t updateLastCheck_ = 0;
+    std::string updateDismissed_;
+    std::optional<update::Version> updateFound_;
+    bool firstPageShown_ = false;
+    bool updateStarted_ = false;
+    std::optional<update::LocalEndpoint> updateEndpoint_;
+    std::optional<std::int64_t> updateNow_;
 };
 
 }  // namespace leandoc::windows_host

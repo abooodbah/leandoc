@@ -44,6 +44,15 @@
     tabStrip: document.getElementById("tabStrip"),
     settingsButton: document.getElementById("settingsButton"),
     settingsLanguage: document.getElementById("settingsLanguage"),
+    settingsUpdateCheck: document.getElementById("settingsUpdateCheck"),
+    settingsUpdates: document.getElementById("settingsUpdates"),
+    settingsVersion: document.getElementById("settingsVersion"),
+    updateBar: document.getElementById("updateBar"),
+    updateCommand: document.getElementById("updateCommand"),
+    updateCommandText: document.getElementById("updateCommandText"),
+    updateDismiss: document.getElementById("updateDismiss"),
+    updateOpen: document.getElementById("updateOpen"),
+    updateText: document.getElementById("updateText"),
     settingsClose: document.getElementById("settingsClose"),
     settingsPanel: document.getElementById("settingsPanel"),
     settingsZoomFit: document.getElementById("settingsZoomFit"),
@@ -339,9 +348,71 @@
     updateZoomLabel(effectiveZoom());
   }
 
+  // The update check (docs/update-check.md). The host sends updateCheck
+  // only where the check exists (not in a Store install), and an update
+  // message only when the check is on and found a newer release.
+  var updateCheck = { available: false, enabled: false };
+  var pendingUpdate = null;
+  var VERSION_PATTERN = /^\d{1,5}\.\d{1,5}\.\d{1,5}$/;
+
+  function receiveUpdateCheck(data) {
+    var check = data && typeof data.updateCheck === "object" ? data.updateCheck : null;
+    updateCheck.available = !!check && check.available === true;
+    updateCheck.enabled = updateCheck.available && check.enabled === true;
+    elements.settingsUpdates.hidden = !updateCheck.available;
+    elements.settingsUpdateCheck.checked = updateCheck.enabled;
+  }
+
+  function renderVersion() {
+    elements.settingsVersion.hidden = !VERSION_PATTERN.test(host.version);
+    elements.settingsVersion.textContent = elements.settingsVersion.hidden
+      ? "" : t("settings.version", { version: host.version });
+  }
+
+  function receiveUpdate(data) {
+    var version = typeof data.version === "string" ? data.version : "";
+    if (!VERSION_PATTERN.test(version) || !updateCheck.available) {
+      return;
+    }
+    var command = typeof data.command === "string" && data.command.length <= 80 ? data.command : "";
+    var announceIt = !pendingUpdate || pendingUpdate.version !== version;
+    pendingUpdate = { version: version, command: command };
+    renderUpdate();
+    if (announceIt) {
+      announce(t("update.available", { version: version }));
+    }
+  }
+
+  function renderUpdate() {
+    elements.updateBar.hidden = !pendingUpdate;
+    if (!pendingUpdate) {
+      return;
+    }
+    elements.updateText.textContent = t("update.available", { version: pendingUpdate.version });
+    elements.updateCommand.hidden = !pendingUpdate.command;
+    elements.updateCommandText.textContent = pendingUpdate.command;
+    elements.updateOpen.hidden = !!pendingUpdate.command;
+    placeSettingsPanel();
+  }
+
+  function dismissUpdate() {
+    if (!pendingUpdate) {
+      return;
+    }
+    var hadFocus = elements.updateBar.contains(document.activeElement);
+    post({ type: "dismissUpdate", version: pendingUpdate.version });
+    pendingUpdate = null;
+    renderUpdate();
+    if (hadFocus) {
+      elements.settingsButton.focus({ preventScroll: true });
+    }
+  }
+
   function receiveHost(data) {
     host.platform = String(data.platform || "");
     host.version = String(data.version || "");
+    renderVersion();
+    receiveUpdateCheck(data);
     var editor = data.editor && typeof data.editor === "object" ? data.editor : {};
     host.editorKind = String(editor.kind || "");
     hostEditorName = typeof editor.label === "string" ? editor.label : "";
@@ -429,6 +500,8 @@
       renderShortcutList();
     }
     updateSettingsPanel();
+    renderVersion();
+    renderUpdate();
   }
 
   function openInEditor() {
@@ -6057,6 +6130,9 @@
       case "status":
         showStatus(Strings ? Strings.hostText(language, data.message) : String(data.message || ""), data.tone);
         break;
+      case "update":
+        receiveUpdate(data);
+        break;
       default:
         break;
     }
@@ -6066,6 +6142,18 @@
 
   elements.openButton.addEventListener("click", function () {
     post({ type: "open" });
+  });
+  // The host opens the release page it builds from the version it found;
+  // the page never names a URL.
+  elements.updateOpen.addEventListener("click", function () {
+    if (pendingUpdate) {
+      post({ type: "openRelease", version: pendingUpdate.version });
+    }
+  });
+  elements.updateDismiss.addEventListener("click", dismissUpdate);
+  elements.settingsUpdateCheck.addEventListener("change", function () {
+    updateCheck.enabled = elements.settingsUpdateCheck.checked;
+    post({ type: "setUpdateCheck", enabled: updateCheck.enabled });
   });
   elements.stateOpenButton.addEventListener("click", function () {
     post({ type: "open" });

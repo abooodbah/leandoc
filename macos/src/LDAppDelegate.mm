@@ -5,8 +5,14 @@
 #import "LDLanguage.h"
 #import "LDTiming.h"
 
+#include "leandoc-version.h"
+#include "core/UpdateCheck.h"
+
 #include <cstdio>
 #include <cstdlib>
+#include <ctime>
+#include <optional>
+#include <string>
 
 namespace {
 
@@ -18,14 +24,24 @@ NSMenuItem *MenuItem(NSString *title, SEL action, NSString *keyEquivalent, id ta
     return item;
 }
 
+NSString *const LDUpdateCheckKey = @"LeanDocUpdateCheck";
+NSString *const LDUpdateCheckLastKey = @"LeanDocUpdateCheckLast";
+NSString *const LDUpdateDismissedKey = @"LeanDocUpdateDismissed";
+
 }  // namespace
 
-@interface LDAppDelegate () {
+@interface LDAppDelegate () <NSURLSessionTaskDelegate> {
     BOOL _smokeTesting;
     NSString *_smokePath;
     NSArray<NSString *> *_commandLinePaths;
     long _exitAfterRenderMs;
     BOOL _renderSeen;
+    // Update check state for this session.
+    std::optional<leandoc::update::LocalEndpoint> _updateEndpoint;
+    std::optional<std::int64_t> _updateNow;
+    BOOL _firstPageShown;
+    BOOL _updateStarted;
+    NSString *_updateFound;
 }
 @end
 
@@ -66,6 +82,15 @@ NSMenuItem *MenuItem(NSString *title, SEL action, NSString *keyEquivalent, id ta
         }
         if (!pathsOnly && [argument hasPrefix:@"--exit-after-render="]) {
             _exitAfterRenderMs = LDParseExitAfterRender(argument);
+            continue;
+        }
+        if (!pathsOnly && [argument hasPrefix:@"--update-check-"]) {
+            const std::string text = argument.UTF8String != nullptr ? argument.UTF8String : "";
+            if (const auto endpoint = leandoc::update::ParseTestUrlFlag(text)) {
+                _updateEndpoint = endpoint;
+            } else if (const auto now = leandoc::update::ParseTestNowFlag(text)) {
+                _updateNow = now;
+            }
             continue;
         }
         if (!pathsOnly && [argument hasPrefix:@"-"]) {
@@ -237,6 +262,158 @@ NSMenuItem *MenuItem(NSString *title, SEL action, NSString *keyEquivalent, id ta
                       }
                       [self closeWelcomeDocuments];
                     }];
+}
+
+#pragma mark - Update check
+
+- (BOOL)updateCheckEnabled {
+    return [NSUserDefaults.standardUserDefaults boolForKey:LDUpdateCheckKey];
+}
+
+- (void)setUpdateCheckEnabled:(BOOL)enabled {
+    [NSUserDefaults.standardUserDefaults setBool:enabled forKey:LDUpdateCheckKey];
+    // Every window shows the same choice.
+    for (NSWindow *window in NSApp.windows) {
+        id controller = window.windowController;
+        if ([controller isKindOfClass:LDDocumentWindowController.class]) {
+            [controller sendHost];
+        }
+    }
+    [self maybeCheckForUpdate];
+}
+
+- (void)pageShown {
+    _firstPageShown = YES;
+    [self maybeCheckForUpdate];
+}
+
+- (nullable NSString *)pendingUpdateVersion {
+    NSString *dismissed = [NSUserDefaults.standardUserDefaults stringForKey:LDUpdateDismissedKey];
+    return _updateFound != nil && ![_updateFound isEqualToString:dismissed ?: @""] ? _updateFound : nil;
+}
+
+// At most one request a day, and only when the user turned the check on,
+// after the first page is shown, never in a smoke test. The time is saved
+// before the request starts, so a failed or slow check still counts.
+// NSURLSession runs it off the main thread: an ephemeral session with no
+// cookies, no cache, and no redirect followed, a fixed User-Agent and Accept
+// header, and nothing else.
+- (void)maybeCheckForUpdate {
+    if (_smokeTesting || !self.updateCheckEnabled || !_firstPageShown || _updateStarted) {
+        return;
+    }
+    const std::int64_t now = _updateNow ? *_updateNow : static_cast<std::int64_t>(std::time(nullptr));
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    const std::int64_t last = [[defaults objectForKey:LDUpdateCheckLastKey] isKindOfClass:NSNumber.class]
+                                  ? [[defaults objectForKey:LDUpdateCheckLastKey] longLongValue]
+                                  : 0;
+    if (!leandoc::update::CheckIsDue(now, last)) {
+        return;
+    }
+    _updateStarted = YES;
+    [defaults setObject:@(now) forKey:LDUpdateCheckLastKey];
+    LDTraceTiming(@"update-check-started", nil);
+    NSString *address = _updateEndpoint
+                            ? [NSString stringWithFormat:@"http://127.0.0.1:%u%s", _updateEndpoint->port,
+                                                         _updateEndpoint->path.c_str()]
+                            : @(leandoc::update::kUrl);
+    NSURL *URL = [NSURL URLWithString:address];
+    if (URL == nil) {
+        [self finishUpdateCheck:nil];
+        return;
+    }
+    NSURLSessionConfiguration *configuration = NSURLSessionConfiguration.ephemeralSessionConfiguration;
+    configuration.HTTPCookieAcceptPolicy = NSHTTPCookieAcceptPolicyNever;
+    configuration.HTTPShouldSetCookies = NO;
+    configuration.HTTPCookieStorage = nil;
+    configuration.URLCache = nil;
+    configuration.requestCachePolicy = NSURLRequestReloadIgnoringLocalCacheData;
+    configuration.timeoutIntervalForRequest = leandoc::update::kTimeoutSeconds;
+    configuration.timeoutIntervalForResource = leandoc::update::kTimeoutSeconds;
+    NSURLSession *session = [NSURLSession sessionWithConfiguration:configuration
+                                                          delegate:self
+                                                     delegateQueue:nil];
+    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:URL];
+    [request setValue:@(leandoc::update::kUserAgent) forHTTPHeaderField:@"User-Agent"];
+    [request setValue:@(leandoc::update::kAccept) forHTTPHeaderField:@"Accept"];
+    request.HTTPShouldHandleCookies = NO;
+    __weak LDAppDelegate *weakSelf = self;
+    NSURLSessionDataTask *task = [session
+        dataTaskWithRequest:request
+          completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+            NSData *body = nil;
+            if (error == nil && [response isKindOfClass:NSHTTPURLResponse.class] &&
+                ((NSHTTPURLResponse *)response).statusCode == 200 &&
+                data.length <= leandoc::update::kMaximumResponseBytes) {
+                body = data;
+            }
+            dispatch_async(dispatch_get_main_queue(), ^{
+              [weakSelf finishUpdateCheck:body];
+            });
+          }];
+    [task resume];
+    [session finishTasksAndInvalidate];
+}
+
+// One request, never a second: a redirect is not followed.
+- (void)URLSession:(NSURLSession *)session
+                          task:(NSURLSessionTask *)task
+    willPerformHTTPRedirection:(NSHTTPURLResponse *)response
+                    newRequest:(NSURLRequest *)request
+             completionHandler:(void (^)(NSURLRequest *_Nullable))completionHandler {
+    (void)session;
+    (void)task;
+    (void)response;
+    (void)request;
+    completionHandler(nil);
+}
+
+// Offline, rate limited, an error status, or JSON that is not a newer
+// release: nothing is shown.
+- (void)finishUpdateCheck:(nullable NSData *)body {
+    const auto current = leandoc::update::ParseVersion(LEANDOC_VERSION_STRING);
+    std::optional<leandoc::update::Version> found;
+    if (body != nil && current) {
+        const std::string text(static_cast<const char *>(body.bytes), body.length);
+        found = leandoc::update::NewerRelease(text, *current);
+    }
+    LDTraceTiming(@"update-check-finished",
+                  [NSString stringWithFormat:@"found=%s",
+                                             found ? leandoc::update::VersionString(*found).c_str() : "none"]);
+    if (!found) {
+        return;
+    }
+    _updateFound = @(leandoc::update::VersionString(*found).c_str());
+    for (NSWindow *window in NSApp.windows) {
+        id controller = window.windowController;
+        if ([controller isKindOfClass:LDDocumentWindowController.class]) {
+            [controller sendUpdate];
+        }
+    }
+}
+
+// The release page is built from the version this session found; the page
+// only names it.
+- (void)openReleaseForVersion:(NSString *)version {
+    const auto asked = leandoc::update::ParseVersion(version.UTF8String != nullptr ? version.UTF8String : "");
+    if (_updateFound == nil || !asked ||
+        ![_updateFound isEqualToString:@(leandoc::update::VersionString(*asked).c_str())]) {
+        return;
+    }
+    const auto parsed = leandoc::update::ParseVersion(_updateFound.UTF8String);
+    NSURL *URL = parsed ? [NSURL URLWithString:@(leandoc::update::ReleaseUrl(*parsed).c_str())] : nil;
+    if (URL != nil) {
+        [NSWorkspace.sharedWorkspace openURL:URL];
+    }
+}
+
+- (void)dismissUpdateVersion:(NSString *)version {
+    const auto asked = leandoc::update::ParseVersion(version.UTF8String != nullptr ? version.UTF8String : "");
+    if (_updateFound == nil || !asked ||
+        ![_updateFound isEqualToString:@(leandoc::update::VersionString(*asked).c_str())]) {
+        return;
+    }
+    [NSUserDefaults.standardUserDefaults setObject:_updateFound forKey:LDUpdateDismissedKey];
 }
 
 - (void)documentDidRender {
