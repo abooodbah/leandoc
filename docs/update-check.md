@@ -24,9 +24,10 @@ design.
   polite live region. Nothing is downloaded or installed.
 - A copy installed by winget, Scoop or Chocolatey shows the command that
   updates it instead of the button, when the host can tell the source for
-  certain (see below), with the note "The new version can take a few days
-  to reach the package manager.": the notice follows GitHub, and a package
-  manager can lag behind it (Chocolatey's moderation, for one). Otherwise it
+  certain (see below), with the note "The package manager may not have the
+  new version yet.": the notice follows GitHub, and a package manager can
+  lag behind it for days or weeks (`docs/VALIDATION_STATUS.md` records
+  Chocolatey moderation still pending nine days after a push). Otherwise it
   shows the button.
 - Dismissing hides that version for good; a later version shows again.
 - Turning the check off hides the notice. A check still in flight when the
@@ -83,6 +84,22 @@ over a newer choice made in another. On Linux, saving the settings loads
 group stays as it was. Before a check, and before a notice is shown, the
 values are read again.
 
+The tick box always shows what the next launch will do. After the user
+ticks or unticks it, the host reads the stored choice back and sends it to
+the page, so a choice that could not be saved (a read-only store, or a
+Linux settings file that is not a key file, which reads as off) does not
+stay shown. When the values read again before a check find the check off
+(turned off in another process, or the store deleted), the page is told
+too.
+
+Known gaps, left as they are: there is no lock across processes, so
+LeanDoc processes started at the same moment can each make a request (four
+processes started together made one request each, in each of four rounds;
+single instance on Linux, and on Windows for one path, makes this rarer).
+On Windows, WinHTTP's resolve, connect and send steps keep their own 30 s
+limits, so the request's thread can outlive the 30 s deadline; an answer
+that arrives after it is dropped.
+
 ## Test mode
 
 A launch is in test mode when it is a smoke test or has any test hook:
@@ -100,9 +117,10 @@ file, which Windows and macOS would otherwise ignore):
 - a check runs only when `--update-check-url` names
   `http://127.0.0.1:PORT/PATH`; a smoke test never checks.
 
-On Linux the test store may not be the user's own `settings.ini` (the host
-refuses to start), and a store file that exists but is not a key file is
-never written over, so no check is made with it.
+On Linux the test store may not be the user's own `settings.ini`, whether
+named by its path, a symbolic link or a hard link (the host refuses to
+start), and a store file that exists but is not a key file is never written
+over, so no check is made with it.
 
 So a test harness never reaches GitHub and never changes a user's saved
 check time or dismissed version, even on the machine of a user who turned
@@ -299,6 +317,12 @@ No test contacts GitHub.
   dismissing, the package manager note, turning the check off hides the
   notice and ignores a late answer, the three languages, and axe on the
   notice and the setting.
+
+Static guard checks hold the first-page guard and the request's own guards
+in place on each host: `tests/hosts/Test-LinuxSource.mjs`,
+`tests/Test-LeanDoc.ps1` (Windows) and `macos/tests/test_static.py`. On
+Linux the guard is also run: a box ticked before the first page of a slow
+document checks only after that page.
 
 The macOS host shares the logic tests and compiles in CI; its request
 itself (including its fixed `Accept-Language`), its preferences reads and
