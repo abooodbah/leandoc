@@ -531,8 +531,9 @@ private:
             }
         }
 
+        std::uint32_t carriers = 0;
         if (role == Role::Main || role == Role::Story) {
-            detail::AnalyzeStory(part->document, externalIds, tally_);
+            carriers = detail::AnalyzeStory(part->document, externalIds, tally_);
         } else if (role == Role::FontTable) {
             for (const char* local : {"embedRegular", "embedBold", "embedItalic",
                                       "embedBoldItalic"}) {
@@ -549,7 +550,9 @@ private:
 
         std::unordered_set<std::string> usedIds;
         detail::SanitizePart(part->document, keptIds, usedIds);
-        if (role == Role::Main || role == Role::Story) {
+        // Only a part that has carriers is walked again to count those the
+        // sanitizer kept.
+        if (carriers > 0) {
             tally_.drawnEquations += detail::CountCarriers(part->document);
         }
 

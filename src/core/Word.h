@@ -50,7 +50,8 @@ using ExternalIds = std::unordered_set<std::string>;
 // those in mc:Fallback too: one the reader cannot draw becomes an
 // "[Equation]" marker; every other one moves into a numbered carrier run
 // (see assets/math.js). Carriers already in the part are unwrapped first.
-void AnalyzeStory(
+// Returns how many carrier runs it wrote.
+std::uint32_t AnalyzeStory(
     pugi::xml_document& document,
     const ExternalIds& externalIds,
     FeatureTally& tally);

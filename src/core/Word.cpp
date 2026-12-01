@@ -234,6 +234,12 @@ bool IsDrawnMathWordElement(const char* local) {
            EndsWith(local, "RangeStart") || EndsWith(local, "RangeEnd");
 }
 
+// A run style the core gives its carriers: "LeanDocEquation" and a number.
+bool IsCarrierStyle(std::string_view value) {
+    constexpr std::string_view kPrefix = "LeanDocEquation";
+    return value.size() > kPrefix.size() && value.compare(0, kPrefix.size(), kPrefix) == 0;
+}
+
 // ---------------------------------------------------------------------------
 // Analysis
 
@@ -248,6 +254,10 @@ public:
           tally_(tally),
           drawnMath_(drawnMath),
           undrawnMath_(undrawnMath) {}
+
+    // Whether the part holds a "LeanDocEquation<n>" run style the core did
+    // not write in this pass (see CarrierCleaner).
+    bool SawCarrierStyle() const { return sawCarrierStyle_; }
 
     void Run(pugi::xml_document& document) {
         if (pugi::xml_node root = document.document_element()) {
@@ -508,6 +518,10 @@ private:
 
         switch (name.ns) {
             case Ns::W:
+                if (std::strcmp(name.local, "rStyle") == 0 &&
+                    IsCarrierStyle(FindAttribute(scope_, element, Ns::W, "val").value())) {
+                    sawCarrierStyle_ = true;
+                }
                 if (IsTrackedChange(name.local)) {
                     tally_.Add(Feature::TrackedChanges);
                 } else if (std::strcmp(name.local, "object") == 0) {
@@ -669,6 +683,7 @@ private:
     int objectDepth_ = 0;
     int fallbackDepth_ = 0;
     bool vmlDrawn_ = false;
+    bool sawCarrierStyle_ = false;
 };
 
 // ---------------------------------------------------------------------------
@@ -1685,18 +1700,13 @@ private:
     bool firstParagraphBidi_ = false;
 };
 
-// Carrier runs and their numbers are the core's own (AnalyzeStory). Before
-// a part is analysed, any it already holds go: a run in exactly the
+// Carrier runs and their numbers are the core's own (AnalyzeStory). When
+// a part already holds any, they go and the part is analysed again: a run in exactly the
 // carrier's form (from a sanitized package opened again) is replaced by its
 // mc:Choice content, which is then analysed like any other, and every other
 // "LeanDocEquation<n>" run style is removed, which leaves a look-alike as an
 // ordinary mc:AlternateContent whose fallback is what shows. The numbers
 // the reader sees are therefore always the core's, unique in the part.
-bool IsCarrierStyle(std::string_view value) {
-    constexpr std::string_view kPrefix = "LeanDocEquation";
-    return value.size() > kPrefix.size() && value.compare(0, kPrefix.size(), kPrefix) == 0;
-}
-
 constexpr const char* kCarrierNamespaceUri = "urn:leandoc:math";
 
 class CarrierCleaner final {
@@ -1880,16 +1890,26 @@ constexpr const char* kMarkupCompatibilityNamespace =
 // mc:Fallback; LeanDoc's reader reads the mc:Choice itself.
 constexpr const char* kCarrierNamespace = "urn:leandoc:math";
 
-void AnalyzeStory(
+std::uint32_t AnalyzeStory(
     pugi::xml_document& document,
     const ExternalIds& externalIds,
     FeatureTally& tally) {
-    CarrierCleaner cleaner;
-    cleaner.Run(document);
+    const FeatureTally before = tally;
     std::vector<pugi::xml_node> drawnMath;
     std::vector<pugi::xml_node> undrawnMath;
     Analyzer analyzer(externalIds, tally, drawnMath, undrawnMath);
     analyzer.Run(document);
+    // Rare: the part already holds carrier runs or carrier styles. They go,
+    // and the part is analysed again from the counts it started with.
+    if (analyzer.SawCarrierStyle()) {
+        tally = before;
+        drawnMath.clear();
+        undrawnMath.clear();
+        CarrierCleaner cleaner;
+        cleaner.Run(document);
+        Analyzer again(externalIds, tally, drawnMath, undrawnMath);
+        again.Run(document);
+    }
     // An equation the reader cannot draw is reported in the fidelity bar and
     // replaced by a visible marker. The run declares its own namespace so it
     // is valid whatever prefix the part uses.
@@ -1926,6 +1946,7 @@ void AnalyzeStory(
         choice.append_move(math);
         alternate.append_child("mc:Fallback").append_child("w:t").text() = "[Equation]";
     }
+    return number;
 }
 
 std::uint32_t CountCarriers(pugi::xml_document& document) {
