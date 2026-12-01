@@ -529,7 +529,9 @@ def main() -> int:
             check(refused.returncode == 2 and user_file.read_bytes() == before_user,
                   f"the user's settings.ini is refused as a test store ({refused.returncode})")
             garbage = Path(folder) / "not-a-key-file.ini"
-            garbage.write_bytes(b"\x00\x01 this is not a key file\n")
+            # (A NUL first would end the line for GKeyFile, which would then
+            # read an empty key file; this line is no group, key or comment.)
+            garbage.write_bytes(b"this is not a key file\n\x00\x01\n")
             before = len(server.requests)
             with launch(build, config, server.port, START + 50 * DAY, store=garbage) as app:
                 app.wait_render()
@@ -537,7 +539,7 @@ def main() -> int:
                        " box.dispatchEvent(new Event('change')); return true;")
                 time.sleep(2)
                 app.quit()
-            check(garbage.read_bytes() == b"\x00\x01 this is not a key file\n",
+            check(garbage.read_bytes() == b"this is not a key file\n\x00\x01\n",
                   "a store file that is not a key file is not written over")
             check(len(server.requests) == before, "and, as the time could not be saved, no check is made")
 
