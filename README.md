@@ -242,7 +242,9 @@ LeanMark) colour LeanDoc's window. The page stays white like paper, or, with
 the page colour setting, takes the theme's colours; on a dark theme the
 document's own colours are turned to the theme so its text stays readable.
 The settings button (Ctrl+/ or F1) holds the theme, the view, the page
-colour, the zoom, and the list of every keyboard shortcut.
+colour, the zoom, the list of every keyboard shortcut, LeanDoc's version
+number, and the update check, which is off unless you turn it on
+([Privacy](#privacy)).
 
 `.doc`, password-protected documents, `.rtf`, `.odt`, and files that are not
 Word documents get a plain page that says what the file is, with the
@@ -378,12 +380,22 @@ Vulnerability reports follow [SECURITY.md](SECURITY.md).
 
 ## Privacy
 
-LeanDoc's own code makes no network requests. It has no telemetry, no
-update check, and no account. Outside the documents you open, it writes only
-its settings: theme, view, page colour, and up to 10 recent files, in
-`HKCU\Software\LeanDoc` on Windows, `$XDG_CONFIG_HOME/leandoc/settings.ini`
-on Linux, and the app's defaults on macOS. Windows also keeps a WebView2
-profile folder under `%LOCALAPPDATA%\LeanDoc`.
+LeanDoc's own code makes no network request unless you turn on the update
+check in Settings. It is off by default. When it is on, LeanDoc asks GitHub
+at most once a day for the number of its latest release, after the first
+page is shown, with a fixed User-Agent and no cookie; nothing about you or
+your documents is sent, and nothing is downloaded. If a newer version
+exists, a line under the toolbar says so and offers its release page.
+[docs/update-check.md](docs/update-check.md) gives the details. The
+Microsoft Store edition has no update check: the Store updates it.
+
+LeanDoc has no telemetry and no account. Outside the documents you open, it
+writes only its settings: theme, view, page colour, up to 10 recent files,
+and the update check's choice, the time of its last check, and a version you
+dismissed, in `HKCU\Software\LeanDoc` on Windows,
+`$XDG_CONFIG_HOME/leandoc/settings.ini` on Linux, and the app's defaults on
+macOS. Windows also keeps a WebView2 profile folder under
+`%LOCALAPPDATA%\LeanDoc`.
 
 The page is drawn by the system web runtime: WebView2 on Windows, WebKitGTK
 on Linux, and WKWebView on macOS. That runtime belongs to the operating system
@@ -545,10 +557,15 @@ look, the same plain words, and the same MIT licence.
 
 This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
 
-LeanDoc's own code makes no network requests. It has no telemetry, no update
-check, and no account, and it never fetches anything a document points to:
-remote templates, linked images, and include fields are removed or keep only
-their saved result. A link you click opens in your browser or mail app, and
+LeanDoc's own code makes no network request unless you turn on the update
+check in Settings, which is off by default. When it is on, LeanDoc sends one
+request a day at most to GitHub (`api.github.com`) for the number of its
+latest release. The request carries a fixed User-Agent and no cookie,
+identifier, or document data; GitHub receives it, and with it your IP
+address, under GitHub's own privacy terms. The Microsoft Store edition has no
+update check. LeanDoc has no telemetry and no account, and it never fetches
+anything a document points to: remote templates, linked images, and include
+fields are removed or keep only their saved result. A link you click opens in your browser or mail app, and
 **Open Word for the web** opens a web page in your browser; those requests
 are made by those apps after your click.
 

@@ -277,9 +277,10 @@
             not a guarantee about the web runtime the operating system provides.
           </p>
           <p class="security-lead">
-            LeanDoc's own code makes no network requests and has no telemetry,
-            update check, or account. The system web runtime may contact its
-            vendor on its own.
+            LeanDoc has no telemetry or account, and its own code makes no
+            network request unless you turn on the daily update check, which
+            is off by default. The system web runtime may contact its vendor
+            on its own.
           </p>
           <a class="button button-large button-inverse"
              href="https://github.com/abooodbah/leandoc/blob/main/SECURITY.md">
@@ -416,7 +417,7 @@
           </div>
           <div class="faq-item">
             <h3>Does LeanDoc collect data?</h3>
-            <p>No. It has no telemetry, update check, or account, and its own code makes no network requests. The system web runtime that draws the page may contact its vendor on its own.</p>
+            <p>No. It has no telemetry or account. Its own code makes no network request unless you turn on the update check in Settings; then it asks GitHub once a day at most for the number of the latest release and sends nothing about you or your documents. The Microsoft Store edition has no update check. The system web runtime that draws the page may contact its vendor on its own.</p>
           </div>
         </div>
       </div>
@@ -485,9 +486,15 @@
             This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
           </p>
           <p>
-            LeanDoc's own code makes no network requests. It has no telemetry,
-            update check, or account, and it never fetches anything a document
-            points to. A link you click opens in your browser or mail app, and
+            LeanDoc's own code makes no network request unless you turn on the
+            update check in Settings, which is off by default. When it is on,
+            LeanDoc sends one request a day at most to GitHub
+            (<code>api.github.com</code>) for the number of its latest release,
+            with a fixed User-Agent and no cookie, identifier, or document
+            data; GitHub receives it, and with it your IP address, under
+            GitHub's own privacy terms. The Microsoft Store edition has no
+            update check. LeanDoc has no telemetry and no account, and it never
+            fetches anything a document points to. A link you click opens in your browser or mail app, and
             Open Word for the web opens a web page in your browser, only after
             your click. The page is drawn by a web runtime that is not part of
             LeanDoc: on Windows, the Microsoft Edge WebView2 Runtime, a

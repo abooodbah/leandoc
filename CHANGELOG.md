@@ -3,6 +3,27 @@
 All notable LeanDoc changes are recorded here. The project follows semantic
 versioning.
 
+## [Unreleased]
+
+### Added
+
+- Settings name the version that is running, as "LeanDoc X.Y.Z".
+- An optional update check, off unless you turn it on in Settings. When it
+  is on, LeanDoc asks GitHub at most once a day, after the first page is
+  shown, for the number of its latest release, with a fixed User-Agent, no
+  cookie, and nothing about you or your documents. If a newer version
+  exists, a quiet line under the toolbar says so, with a button that opens
+  its release page or, for a winget, Scoop, or Chocolatey install, the
+  command that updates it. Being offline or rate limited shows nothing.
+  Nothing is downloaded or installed. The Microsoft Store edition has no
+  update check. [docs/update-check.md](docs/update-check.md) describes it.
+
+### Changed
+
+- The privacy sections of the README, the website, SECURITY.md, and the
+  release notes template now describe the optional update check instead of
+  saying that LeanDoc's code makes no network requests.
+
 ## [0.4.1] - 2026-11-28
 
 ### Changed

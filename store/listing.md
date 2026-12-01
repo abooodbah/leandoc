@@ -24,7 +24,7 @@ Version 0.3 lays pages out closer to Word. Two-column papers keep their columns.
 
 Safe for attachments: macros never run, and nothing a document points to is fetched from the internet. A small bar names anything LeanDoc does not display yet, such as charts or SmartArt, and one button opens the file in Word, LibreOffice, or your default editor.
 
-Find, zoom, a heading outline, tabs for several documents, five themes, and a page colour setting. No telemetry, no update check, and no account.
+Find, zoom, a heading outline, tabs for several documents, five themes, and a page colour setting. No telemetry and no account. The Store keeps LeanDoc up to date, so this edition has no update check of its own.
 
 LeanDoc draws pages with the Microsoft Edge WebView2 runtime that Windows already provides. It is free and open source under the MIT License.
 
@@ -46,7 +46,7 @@ LeanDoc draws pages with the Microsoft Edge WebView2 runtime that Windows alread
 - A bar names any content that is not displayed
 - One button opens the file in your installed editor
 - Five themes and a page colour setting
-- No telemetry, no account, no update check
+- No telemetry, no account; updates come from the Store, with no update check of its own
 - Free and open source (MIT License)
 
 ## Search terms (7)

@@ -74,6 +74,15 @@ Nothing is sent before the reader's `ready`. Then the host sends `host`,
 `theme`, `tabs` (Windows and Linux), and `document`, `fallback`, or `empty`.
 `rendered` and `renderFailed` for a stale tab or generation are ignored.
 
+`host` carries `version`, the host's build version, which the settings panel
+shows as "LeanDoc X.Y.Z", and, where the update check exists,
+`updateCheck: {available: true, enabled}`; a Microsoft Store host leaves it
+out. The host sends `update {version, command?}` when the check found a newer
+release the user has not dismissed. The reader posts `setUpdateCheck
+{enabled}`, `openRelease {version}`, and `dismissUpdate {version}`; the host
+opens the release page only for the version it found itself, built from its
+numbers ([update-check.md](../update-check.md)).
+
 ## Tabs and single instance
 
 | Host | Tabs | A later launch |
@@ -108,9 +117,9 @@ menu).
 
 | Host | Where | What |
 | --- | --- | --- |
-| Windows | `HKCU\Software\LeanDoc` | `Theme`, `View`, `PageColor`, `Recent` (up to 10) |
-| Linux | `$XDG_CONFIG_HOME/leandoc/settings.ini`, group `[Reader]` | `Theme`, `View`, `PageColor`, `Recent` (up to 10) |
-| macOS | `NSUserDefaults` | `LeanDocTheme`, `LeanDocView`, `LeanDocPageColor`, `LeanDocRecent` (up to 10) |
+| Windows | `HKCU\Software\LeanDoc` | `Theme`, `View`, `PageColor`, `Recent` (up to 10); `UpdateCheck` (DWORD), `UpdateCheckLast` (QWORD), `UpdateDismissed` (none in a Store install) |
+| Linux | `$XDG_CONFIG_HOME/leandoc/settings.ini`, groups `[Reader]` and `[Updates]` | `[Reader]`: `Theme`, `View`, `PageColor`, `Recent` (up to 10); `[Updates]`: `Check`, `LastCheck`, `Dismissed` |
+| macOS | `NSUserDefaults` | `LeanDocTheme`, `LeanDocView`, `LeanDocPageColor`, `LeanDocRecent` (up to 10); `LeanDocUpdateCheck`, `LeanDocUpdateCheckLast`, `LeanDocUpdateDismissed` |
 
 `Theme` is `system`, `light`, `dark`, `dim`, or `dusk`; anything else reads
 as `system`. The names, the theme order, and each theme's window background
@@ -120,6 +129,11 @@ anything else reads as `paper`. The `theme` message carries `theme`, `view`,
 and `pageColor`, and the reader posts `setPageColor` when the reader changes
 it. Zoom stays per session in the reader. The smoke
 test writes no settings.
+
+The update check is off unless its value is 1 or true. The last check is in
+seconds since 1970, saved before the request is sent; the dismissed value is
+the one version the user dismissed. The rules are in
+[update-check.md](../update-check.md).
 
 ## Links and open in editor
 
@@ -222,6 +236,8 @@ All three hosts accept these flags; each does nothing unless given.
 | `--smoke-test FILE` | Renders FILE in its own instance, waits for `rendered`, checks that `data-render-state` is `ready`, that a page with text exists, that no resource came from outside the app origin, and that the CSP reported nothing, then exits 0 or 1 within 20 s. A file that cannot render fails. Windows writes the result to standard error, Linux and macOS to standard output or error. |
 | `--trace-timing` | Prints `LEANDOC_TIMING <event> <ms since process start> [key=value ...]` to standard output, one flushed line per event: `process-start`, `window-visible`, `webview-ready`, `document-requested` (`tab`, `generation`), `package-served` (`tab`, `generation`, `coreMs`, `bytes`), `rendered` (`tab`, `generation`, `pages`, `readerMs`). |
 | `--exit-after-render=MS` | Quits cleanly MS milliseconds (0 to 600000) after the first `rendered`, so a harness can sample memory first. Such a launch starts its own instance and never joins a running window. |
+| `--update-check-url=URL` | The update check asks URL instead of GitHub. Only `http://127.0.0.1:PORT/PATH` is accepted: the Linux host refuses to start with anything else, and the Windows and macOS hosts ignore it. With `--trace-timing`, the hosts print `update-check-started` and `update-check-finished` (`found`). |
+| `--update-check-now=SECONDS` | The update check reads the clock as SECONDS since 1970, so a test can step through days. |
 
 The Linux host also accepts a fourth hook for the
 [test plan](../TEST_PLAN.md) drivers in `tests/usage/` and `tests/perf/`:

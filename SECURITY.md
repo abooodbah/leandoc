@@ -19,6 +19,14 @@ dependencies.
   permission requests, and script dialogs. Links open in the system handler
   only for `http`, `https`, and `mailto`, and only after a click.
 - The editor is started with an argument list, never through a shell.
+- The only request LeanDoc's own code makes is the update check, and only
+  when the user has turned it on in Settings: at most one HTTPS `GET` a day
+  to `api.github.com` for the latest release, made by the native host with a
+  fixed User-Agent, no cookie, and no redirect, and never by the reader page.
+  The answer is read as data: only a version of three numbers is used, and
+  the release page that opens is built from those numbers. The Microsoft
+  Store edition has no update check. See
+  [docs/update-check.md](docs/update-check.md).
 
 These describe the code. They are not a guarantee about the web runtime the
 operating system provides.
