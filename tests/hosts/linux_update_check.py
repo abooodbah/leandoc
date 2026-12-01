@@ -11,7 +11,9 @@ address on 127.0.0.1 and --update-check-now with an injected clock. Checks
   pre-release, bad JSON, a rate limit (403, 429), an answer over 1 MiB,
   and no server at all show nothing, and the window keeps working;
 - the release page button opens nothing the answer names (the host builds
-  the address), and a dismissed version stays dismissed.
+  the address), and a dismissed version stays dismissed;
+- the check starts after the first page, a redirect is not followed, the
+  time is saved before the request, and a smoke test never checks.
 
 Run under a display and a D-Bus session bus:
   bash tests/usage/run-linux.sh python3 tests/hosts/linux_update_check.py BUILD_DIR
@@ -22,7 +24,9 @@ from __future__ import annotations
 
 import http.server
 import json
+import os
 import socket
+import subprocess
 import sys
 import tempfile
 import threading
@@ -30,7 +34,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "usage"))
-from leandoc_driver import Build, Session, wait_for_no_leftovers  # noqa: E402
+from leandoc_driver import RUN_TAG, Build, Session, wait_for_no_leftovers  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 SMOKE = ROOT / "tests" / "hosts" / "fixtures" / "smoke.docx"
@@ -51,12 +55,19 @@ class FakeGitHub:
     def __init__(self):
         self.status = 200
         self.body = b"{}"
+        self.redirect = ""
         self.requests: list[dict] = []
         server = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_GET(self):  # noqa: N802
                 server.requests.append({"path": self.path, "headers": {k.lower(): v for k, v in self.headers.items()}})
+                if server.redirect and self.path == "/latest":
+                    self.send_response(302)
+                    self.send_header("Location", server.redirect)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
                 self.send_response(server.status)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(server.body)))
@@ -73,6 +84,7 @@ class FakeGitHub:
 
     def release(self, tag: str, draft=False, prerelease=False):
         self.status = 200
+        self.redirect = ""
         self.body = json.dumps({
             "tag_name": tag, "draft": draft, "prerelease": prerelease,
             "html_url": "https://evil.invalid/release", "body": "Notes",
@@ -99,10 +111,39 @@ def bump(version: str, minor: int) -> str:
     return f"{major}.{middle + minor}.0"
 
 
-def launch(build, config, server_port, now, documents=(SMOKE,)):
-    return Session(build, documents, config_dir=config,
+def launch(build, config, server_port, now, documents=(SMOKE,), env=None):
+    return Session(build, documents, config_dir=config, env=env,
                    extra_args=[f"--update-check-url=http://127.0.0.1:{server_port}/latest",
                                f"--update-check-now={now}"])
+
+
+def fake_browser(root: Path, config: Path) -> tuple[dict, Path]:
+    """An XDG data folder whose https handler records each address it is given."""
+    share = root / "share"
+    apps = share / "applications"
+    apps.mkdir(parents=True)
+    for name in ("mime", "glib-2.0"):
+        if os.path.isdir(f"/usr/share/{name}"):
+            os.symlink(f"/usr/share/{name}", share / name)
+    log = root / "opened.txt"
+    recorder = root / "record.sh"
+    recorder.write_text(f'#!/bin/sh\nprintf "%s\\n" "$*" >> "{log}"\n')
+    recorder.chmod(0o755)
+    (apps / "browser.desktop").write_text(
+        "[Desktop Entry]\nType=Application\nName=browser\n"
+        f"Exec={recorder} %u\nMimeType=x-scheme-handler/https;x-scheme-handler/http;\n")
+    config.mkdir(parents=True, exist_ok=True)
+    (config / "mimeapps.list").write_text(
+        "[Default Applications]\nx-scheme-handler/https=browser.desktop\nx-scheme-handler/http=browser.desktop\n")
+    return {"XDG_DATA_DIRS": str(share), "XDG_DATA_HOME": str(root / "home")}, log
+
+
+def opened_lines(log: Path, wait: float = 10.0) -> list[str]:
+    deadline = time.monotonic() + wait
+    while not log.exists() and time.monotonic() < deadline:
+        time.sleep(0.1)
+    time.sleep(1.0)
+    return log.read_text().splitlines() if log.exists() else []
 
 
 def settled(app, seconds=1.5):
@@ -186,6 +227,10 @@ def main() -> int:
             with launch(build, config, server.port, START + DAY) as app:
                 app.wait_render()
                 app.wait("!document.getElementById('updateBar').hidden", timeout_ms=15000)
+                started = app.timings.get("update-check-started", [])
+                rendered = app.timings.get("rendered", [])
+                check(len(started) == 1 and bool(rendered) and started[0][0] >= rendered[0][0],
+                      "the check starts after the first page is shown")
                 app.js("document.getElementById('updateDismiss').click(); return true;")
                 app.wait("document.getElementById('updateBar').hidden")
                 app.quit()
@@ -209,6 +254,8 @@ def main() -> int:
                 ("a rate limit (403)", lambda: (setattr(server, "status", 403), setattr(server, "body", b'{"message":"API rate limit exceeded"}'))),
                 ("a rate limit (429)", lambda: (setattr(server, "status", 429), setattr(server, "body", b""))),
                 ("a newer release in an answer over 1 MiB", lambda: oversized(server, "v" + bump(version, 2))),
+                ("a redirect to a newer release", lambda: (server.release("v" + bump(version, 2)),
+                                                          setattr(server, "redirect", f"http://127.0.0.1:{server.port}/moved"))),
             ]
             for index, (name, prepare) in enumerate(cases):
                 prepare()
@@ -231,13 +278,35 @@ def main() -> int:
                 state = notice(app)
                 check(not state["shown"] and state["state"] == "ready", "offline: nothing shown, the document stays")
                 app.quit()
+            check(f"LastCheck={START + 20 * DAY}" in settings_text(config),
+                  "the time is saved before the request, so a failed check counts too")
 
             # 7. The release page: only for the version found, built by the host.
             server.release("v" + bump(version, 3))
-            with launch(build, config, server.port, START + 30 * DAY, documents=()) as app:
+            browser_env, opened = fake_browser(Path(folder) / "desktop", config)
+            with launch(build, config, server.port, START + 30 * DAY, documents=(), env=browser_env) as app:
                 app.wait("!document.getElementById('updateBar').hidden", timeout_ms=15000)
                 check(True, "a launch without a document checks after its empty page")
+                app.js("webkit.messageHandlers.leandoc.postMessage("
+                       "JSON.stringify({type: 'openRelease', version: '9.9.9'})); return true;")
+                app.js("document.getElementById('updateOpen').click(); return true;")
+                lines = opened_lines(opened)
                 app.quit()
+            page = f"https://github.com/abooodbah/leandoc/releases/tag/v{bump(version, 3)}"
+            check(lines == [page], f"only the release page the host built opens ({lines})")
+
+            # 8. A smoke test never checks, even with the setting on and a check due.
+            before = len(server.requests)
+            env = dict(os.environ, XDG_CONFIG_HOME=str(config), LEANDOC_ASSETS_DIR=str(build.assets),
+                       LEANDOC_TEST_TAG=RUN_TAG, WEBKIT_DISABLE_COMPOSITING_MODE="1", GTK_A11Y="none")
+            smoke = subprocess.run([str(build.binary), f"--update-check-url=http://127.0.0.1:{server.port}/latest",
+                                    f"--update-check-now={START + 40 * DAY}", "--smoke-test", str(SMOKE)],
+                                   env=env, capture_output=True, timeout=60)
+            time.sleep(1)
+            check(smoke.returncode == 0, f"the smoke test passes ({smoke.returncode})")
+            check(len(server.requests) == before, f"a smoke test makes no request ({len(server.requests) - before})")
+            check(all("cookie" not in request["headers"] for request in server.requests),
+                  f"no request carries a cookie ({len(server.requests)} requests)")
     finally:
         server.close()
     wait_for_no_leftovers()

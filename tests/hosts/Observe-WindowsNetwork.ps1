@@ -21,6 +21,8 @@ param(
 # against a fake server on 127.0.0.1 (never GitHub), with the clock injected
 # by --update-check-now: a first launch makes exactly one request, a launch
 # an hour later none, and a launch a day later one more (docs/update-check.md).
+# winhttp.dll, delay-loaded for the check, must be loaded only in the
+# launches that made one.
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -50,6 +52,17 @@ Set-ItemProperty -LiteralPath $settingsKey -Name 'UpdateCheck' -Type DWord -Valu
 
 function Test-Loopback([string]$Address) {
     return $Address -in @('127.0.0.1', '::1', '0.0.0.0', '::') -or $Address.StartsWith('127.')
+}
+
+# WinHTTP serves only the update check and is delay-loaded, so LeanDoc.exe
+# should have winhttp.dll loaded only in a launch that made a check.
+function Test-WinHttpLoaded([System.Diagnostics.Process]$Process) {
+    try {
+        $live = Get-Process -Id $Process.Id -ErrorAction Stop
+        return @($live.Modules | Where-Object { $_.ModuleName -ieq 'winhttp.dll' }).Count -gt 0
+    } catch {
+        return $false
+    }
 }
 
 $rows = @()
@@ -93,6 +106,9 @@ foreach ($fixture in $fixtures) {
             $samples += 1
             Start-Sleep -Milliseconds $SampleIntervalMilliseconds
         }
+        if (Test-WinHttpLoaded $process) {
+            $problems += ('{0}: winhttp.dll is loaded with the update check off' -f $fixture.Name)
+        }
     } finally {
         Stop-LeanDocTestProcessTree -RootProcess $process
     }
@@ -117,13 +133,19 @@ foreach ($fixture in $fixtures) {
 
 # The update check turned on, against a fake GitHub on 127.0.0.1 that
 # records every request and answers with a newer release.
+# The server polls for a connection, so it stops as soon as the stop file
+# appears instead of blocking Stop-Job in AcceptTcpClient.
 $serverScript = {
-    param([string]$LogPath, [string]$PortPath)
+    param([string]$LogPath, [string]$PortPath, [string]$StopPath)
     $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
     $listener.Start()
     Set-Content -LiteralPath $PortPath -Value ([string]$listener.LocalEndpoint.Port) -Encoding ascii
     $body = [Text.Encoding]::UTF8.GetBytes('{"tag_name":"v99.0.0","draft":false,"prerelease":false,"html_url":"https://evil.invalid/"}')
-    while ($true) {
+    while (-not (Test-Path -LiteralPath $StopPath)) {
+        if (-not $listener.Pending()) {
+            Start-Sleep -Milliseconds 20
+            continue
+        }
         $client = $listener.AcceptTcpClient()
         try {
             $stream = $client.GetStream()
@@ -144,11 +166,13 @@ $serverScript = {
             $client.Close()
         }
     }
+    $listener.Stop()
 }
 $requestLog = Join-Path $out 'update-requests.log'
 $portFile = Join-Path $out 'update-port.txt'
-Remove-Item -LiteralPath $requestLog, $portFile -Force -ErrorAction SilentlyContinue
-$server = Start-Job -ScriptBlock $serverScript -ArgumentList $requestLog, $portFile
+$stopFile = Join-Path $out 'update-stop.txt'
+Remove-Item -LiteralPath $requestLog, $portFile, $stopFile -Force -ErrorAction SilentlyContinue
+$server = Start-Job -ScriptBlock $serverScript -ArgumentList $requestLog, $portFile, $stopFile
 $updateRows = @()
 try {
     $portDeadline = [DateTime]::UtcNow.AddSeconds(30)
@@ -160,9 +184,9 @@ try {
     $start = 1764547200
     $smoke = Join-Path $testsRoot 'hosts\fixtures\smoke.docx'
     $launches = @(
-        @{ name = 'first launch'; now = $start; expected = 1 },
-        @{ name = 'an hour later'; now = $start + 3600; expected = 1 },
-        @{ name = 'a day later'; now = $start + 86400; expected = 2 }
+        @{ name = 'first launch'; now = $start; expected = 1; winhttp = $true },
+        @{ name = 'an hour later'; now = $start + 3600; expected = 1; winhttp = $false },
+        @{ name = 'a day later'; now = $start + 86400; expected = 2; winhttp = $true }
     )
     foreach ($launch in $launches) {
         [void](Wait-WebView2Idle -TimeoutSeconds 30)
@@ -175,9 +199,11 @@ try {
         $info.WorkingDirectory = Split-Path -Parent $ExePath
         $process = [System.Diagnostics.Process]::Start($info)
         $remoteSeen = @()
+        $winHttp = $false
         try {
             $deadline = [DateTime]::UtcNow.AddSeconds(30)
             while (-not $process.HasExited -and [DateTime]::UtcNow -lt $deadline) {
+                if (-not $winHttp) { $winHttp = Test-WinHttpLoaded $process }
                 $own = @(Get-NetTCPConnection -ErrorAction SilentlyContinue | Where-Object { [int]$_.OwningProcess -eq $process.Id })
                 $remoteSeen += @($own | Where-Object { -not (Test-Loopback ([string]$_.RemoteAddress)) } | ForEach-Object {
                     '{0}:{1}' -f $_.RemoteAddress, $_.RemotePort })
@@ -190,8 +216,11 @@ try {
             Stop-LeanDocTestProcessTree -RootProcess $process
         }
         $requests = @(if (Test-Path -LiteralPath $requestLog) { Get-Content -LiteralPath $requestLog | Where-Object { $_.Trim() } })
-        $updateRows += [pscustomobject]@{ launch = $launch.name; requests = $requests.Count; expected = $launch.expected }
-        Write-Host ('update check, {0}: {1} request(s) so far, {2} expected' -f $launch.name, $requests.Count, $launch.expected)
+        $updateRows += [pscustomobject]@{ launch = $launch.name; requests = $requests.Count; expected = $launch.expected; winhttp = $winHttp }
+        Write-Host ('update check, {0}: {1} request(s) so far, {2} expected; winhttp.dll loaded: {3}' -f $launch.name, $requests.Count, $launch.expected, $winHttp)
+        if ($winHttp -ne $launch.winhttp) {
+            $problems += ('update check, {0}: winhttp.dll loaded is {1}, {2} expected' -f $launch.name, $winHttp, $launch.winhttp)
+        }
         if ($requests.Count -ne $launch.expected) {
             $problems += ('update check, {0}: {1} request(s) to the fake server, {2} expected' -f $launch.name, $requests.Count, $launch.expected)
         }
@@ -207,6 +236,8 @@ try {
         }
     }
 } finally {
+    Set-Content -LiteralPath $stopFile -Value 'stop' -Encoding ascii
+    [void](Wait-Job -Job $server -Timeout 10)
     Stop-Job -Job $server -ErrorAction SilentlyContinue
     Remove-Job -Job $server -Force -ErrorAction SilentlyContinue
     if ($null -ne $savedUpdateCheck) {
@@ -234,9 +265,9 @@ foreach ($row in $rows) {
     $lines += ('| {0} | {1} | {2} | {3} | {4} |' -f $row.fixture, $row.samples, $row.largestGapMs, $row.processes, $endpoints)
 }
 $lines += ''
-$lines += '| Update check (fake server, clock injected) | Requests so far | Expected |'
-$lines += '| --- | ---: | ---: |'
-foreach ($row in $updateRows) { $lines += ('| {0} | {1} | {2} |' -f $row.launch, $row.requests, $row.expected) }
+$lines += '| Update check (fake server, clock injected) | Requests so far | Expected | winhttp.dll loaded |'
+$lines += '| --- | ---: | ---: | --- |'
+foreach ($row in $updateRows) { $lines += ('| {0} | {1} | {2} | {3} |' -f $row.launch, $row.requests, $row.expected, $row.winhttp) }
 $lines += ''
 $lines += $(if ($problems.Count) { 'Problems: ' + ($problems -join ' / ') } else { 'S-02 passed: with the update check off LeanDoc.exe had no TCP connection or UDP endpoint, and no process reached a remote address; turned on, it made one request a day to the fake server and none elsewhere.' })
 Set-Content -LiteralPath (Join-Path $out 'network-windows.md') -Value ($lines -join "`n") -Encoding utf8
