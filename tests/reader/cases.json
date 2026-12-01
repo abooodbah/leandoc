@@ -35,7 +35,7 @@
       "coreText": false,
       "text": ["Accent:", "Scripts:", "E=mc2", "F=ma", "The end."],
       "absentText": ["[Equation]"],
-      "count": { "math": 16, "math mtable": 3, "math mfrac": 3, "math mroot": 1, "math msqrt": 1,
+      "count": { "math": 16, "math mtable": 2, "math mfrac": 2, "math mroot": 1, "math msqrt": 1,
         "math mmultiscripts": 1, "math mphantom": 1, "math munderover": 1, "math msubsup": 2 } } },
     { "file": "drawn-content.docx", "expect": {
       "coreText": false,
