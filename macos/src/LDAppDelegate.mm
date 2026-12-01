@@ -6,6 +6,7 @@
 #import "LDTiming.h"
 
 #include "leandoc-version.h"
+#include "core/FirstRun.h"
 #include "core/UpdateCheck.h"
 
 #include <cstdio>
@@ -54,6 +55,11 @@ NSString *const LDUpdateDismissedKey = @"LeanDocUpdateDismissed";
     // started before is dropped, even if the check is on again.
     std::uint64_t _updateGeneration;
     std::uint64_t _updateRequestGeneration;
+    // The first run (core/FirstRun.h): recorded once in the app's
+    // preferences or, in test mode, only in --first-run-store's suite.
+    NSString *_firstRunStoreName;
+    NSString *_firstRunDomain;
+    BOOL _firstRunDecided;
     BOOL _updateEnabled;
     std::int64_t _updateLastCheck;
     NSString *_updateDismissed;
@@ -106,6 +112,15 @@ NSString *const LDUpdateDismissedKey = @"LeanDocUpdateDismissed";
         }
         if (!pathsOnly && [argument hasPrefix:@"--exit-after-render="]) {
             _exitAfterRenderMs = LDParseExitAfterRender(argument);
+            continue;
+        }
+        if (!pathsOnly && [argument hasPrefix:@"--first-run-"]) {
+            const std::string text = argument.UTF8String != nullptr ? argument.UTF8String : "";
+            NSString *ownIdentifier = NSBundle.mainBundle.bundleIdentifier ?: @"";
+            if (const auto store = leandoc::first_run::ParseTestStoreFlag(
+                    text, leandoc::update::TestStoreKind::Name, ownIdentifier.UTF8String ?: "")) {
+                _firstRunStoreName = @(store->c_str());
+            }
             continue;
         }
         if (!pathsOnly && [argument hasPrefix:@"--update-check-"]) {
@@ -312,6 +327,14 @@ NSString *const LDUpdateDismissedKey = @"LeanDocUpdateDismissed";
             break;
     }
     [self reloadUpdateValues];
+    _firstRunDomain = _updateRules.values == leandoc::update::UpdateValues::UserSettings
+                          ? NSBundle.mainBundle.bundleIdentifier
+                          : _firstRunStoreName;
+    if (_firstRunDomain != nil) {
+        id shown = CFBridgingRelease(CFPreferencesCopyAppValue(CFSTR("LeanDocFirstRunShown"),
+                                                               (__bridge CFStringRef)_firstRunDomain));
+        _firstRunDecided = [shown isKindOfClass:NSNumber.class] && [shown boolValue];
+    }
 }
 
 // The values are read from the domain's stored preferences only, through
@@ -401,9 +424,35 @@ NSString *const LDUpdateDismissedKey = @"LeanDocUpdateDismissed";
     [self maybeCheckForUpdate];
 }
 
-- (void)pageShown {
+- (void)pageShownBy:(LDDocumentWindowController *)controller {
     _firstPageShown = YES;
+    [self maybeShowFirstRunIn:controller];
     [self maybeCheckForUpdate];
+}
+
+// macOS has no default app part: there is no simple, safe page to send the
+// user to, and LeanDoc never changes a default itself.
+- (void)maybeShowFirstRunIn:(LDDocumentWindowController *)controller {
+    leandoc::first_run::Situation situation;
+    situation.smokeTest = _smokeTesting;
+    situation.testMode = _updateRules.values != leandoc::update::UpdateValues::UserSettings;
+    situation.testStore = _firstRunStoreName != nil;
+    situation.decided = _firstRunDecided;
+    situation.updateCheckAvailable = true;
+    const leandoc::first_run::Offer offer = leandoc::first_run::Decide(situation);
+    if (!offer.decide) {
+        return;
+    }
+    _firstRunDecided = YES;
+    if (_firstRunDomain != nil && !_smokeTesting) {
+        CFPreferencesSetAppValue(CFSTR("LeanDocFirstRunShown"), kCFBooleanTrue, (__bridge CFStringRef)_firstRunDomain);
+        CFPreferencesAppSynchronize((__bridge CFStringRef)_firstRunDomain);
+    }
+    if (!offer.show) {
+        return;
+    }
+    [controller sendFirstRunWithUpdateCheck:offer.updateCheck defaultApp:offer.defaultApp];
+    LDTraceTiming(@"first-run-shown", nil);
 }
 
 - (nullable NSString *)pendingUpdateVersion {

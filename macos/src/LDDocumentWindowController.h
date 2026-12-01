@@ -16,6 +16,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)sendHost;
 // Tells the reader about a newer release, when the update check found one.
 - (void)sendUpdate;
+// Shows the first-run panel (core/FirstRun.h) with the parts it offers.
+- (void)sendFirstRunWithUpdateCheck:(BOOL)updateCheck defaultApp:(BOOL)defaultApp;
 - (void)showStatus:(NSString *)message tone:(NSString *)tone;
 - (void)cycleTheme;
 

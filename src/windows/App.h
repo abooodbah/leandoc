@@ -2,6 +2,7 @@
 
 #include "core/InterfaceText.h"
 #include "core/ReaderSettings.h"
+#include "core/FirstRun.h"
 #include "core/UpdateCheck.h"
 
 #include <windows.h>
@@ -34,6 +35,8 @@ struct LaunchOptions {
     std::optional<std::string> updateStore;
     // Any test hook argument, valid or not (update::IsTestHookArgument).
     bool testHook = false;
+    // --first-run-store (core/FirstRun.h).
+    std::optional<std::string> firstRunStore;
 };
 
 // The answer of an update check, handed from the request's thread to the
@@ -138,6 +141,13 @@ private:
 
     // The optional update check (docs/update-check.md).
     void DetectInstallSource();
+    // Whether this copy is registered for Word documents and already their
+    // default (core/FirstRun.h), and the first-run panel.
+    void DetectDefaultApp();
+    void OpenDefaultApps();
+    void OnFirstPageShown();
+    void MaybeShowFirstRun();
+    void SaveFirstRun() const;
     void SendUpdate();
     void MaybeCheckForUpdate();
     void FinishUpdateCheck(const std::string* body);
@@ -241,6 +251,16 @@ private:
     // started before is dropped, even if the check is on again.
     std::uint64_t updateGeneration_ = 0;
     std::uint64_t updateRequestGeneration_ = 0;
+    // The default app: registered per-user install or Store package, its
+    // application user model ID (Store), and whether .docx opens LeanDoc.
+    bool defaultAppRegistered_ = false;
+    bool defaultAppPackaged_ = false;
+    std::string appUserModelId_;
+    bool alreadyDefault_ = false;
+    // The first run, recorded once in the user's settings, or in test mode
+    // only in HKCU\Software\LeanDoc-tests\<--first-run-store>.
+    std::wstring firstRunStoreKey_;
+    bool firstRunDecided_ = false;
 };
 
 }  // namespace leandoc::windows_host

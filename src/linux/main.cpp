@@ -84,6 +84,16 @@ bool ParseArguments(int argc, char** argv, ApplicationState* state, bool* showHe
             }
             continue;
         }
+        if (!afterSeparator && argument.rfind(leandoc::first_run::kTestStoreFlag, 0) == 0) {
+            state->options.firstRunStore =
+                leandoc::first_run::ParseTestStoreFlag(argument, leandoc::update::TestStoreKind::Path);
+            if (!state->options.firstRunStore ||
+                leandoc::linux_host::IsUserSettingsFile(*state->options.firstRunStore)) {
+                std::cerr << "--first-run-store needs an absolute path that is not the user's settings.\n";
+                return false;
+            }
+            continue;
+        }
         if (!afterSeparator && argument.rfind(leandoc::update::kTestNowFlag, 0) == 0) {
             state->options.updateNow = leandoc::update::ParseTestNowFlag(argument);
             if (!state->options.updateNow) {

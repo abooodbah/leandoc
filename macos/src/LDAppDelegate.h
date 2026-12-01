@@ -22,8 +22,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic, readonly) BOOL updateCheckEnabled;
 - (void)setUpdateCheckEnabled:(BOOL)enabled;
 // Called by a window once it shows its first page (a document or the empty
-// page).
-- (void)pageShown;
+// page). The first such window may show the first-run panel.
+- (void)pageShownBy:(LDDocumentWindowController *)controller;
 // The newer version this session found and the user has not dismissed.
 - (nullable NSString *)pendingUpdateVersion;
 - (void)openReleaseForVersion:(NSString *)version;

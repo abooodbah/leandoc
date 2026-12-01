@@ -16,6 +16,7 @@
 #include "core/DocCore.h"
 #include "core/InterfaceText.h"
 #include "core/ReaderSettings.h"
+#include "core/FirstRun.h"
 #include "core/UpdateCheck.h"
 
 namespace leandoc::linux_host {
@@ -31,6 +32,8 @@ struct HostOptions {
     std::optional<update::LocalEndpoint> updateEndpoint;
     std::optional<std::int64_t> updateNow;
     std::optional<std::string> updateStore;
+    // --first-run-store (core/FirstRun.h).
+    std::optional<std::string> firstRunStore;
 };
 
 // Whether `path` is the user's own settings.ini, which no test store may be.
@@ -112,6 +115,10 @@ private:
     bool WriteUpdateValue(const char* key) const;
     bool ReloadUpdateValues();
     bool RefreshUpdateValues();
+    // The first-run panel (core/FirstRun.h), once, after the first page.
+    void OnFirstPageShown();
+    void MaybeShowFirstRun();
+    void SaveFirstRun() const;
     void OpenRelease(std::string_view version);
     void DismissUpdate(std::string_view version);
     std::int64_t UpdateClock() const;
@@ -276,6 +283,10 @@ private:
     // to the user's settings (updateRules_).
     update::LaunchRules updateRules_;
     std::optional<std::string> updateStore_;
+    // The first run: recorded once, in the user's settings or, in test mode,
+    // only in --first-run-store.
+    std::optional<std::string> firstRunStore_;
+    bool firstRunDecided_ = false;
     bool updateEnabled_ = false;
     // Bumped each time the user turns the check off; an answer to a request
     // started before is dropped, even if the check is on again.

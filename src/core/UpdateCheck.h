@@ -336,7 +336,8 @@ constexpr std::string_view kTestStoreFlag = "--update-check-store=";
 
 // Whether an argument (before "--") names a test hook, whatever its value:
 // --smoke-test, --trace-timing, --exit-after-render and --test-script, alone
-// or with "=", and every --update-check-* flag. A mistyped hook such as
+// or with "=", and every --update-check-* and --first-run-* flag (the
+// first-run panel's test store, core/FirstRun.h). A mistyped hook such as
 // --exit-after-render=3s is still test mode, so it never uses the user's
 // update values or checks.
 inline bool IsTestHookArgument(std::string_view argument) {
@@ -348,7 +349,7 @@ inline bool IsTestHookArgument(std::string_view argument) {
             return true;
         }
     }
-    return StartsWith(argument, "--update-check-");
+    return StartsWith(argument, "--update-check-") || StartsWith(argument, "--first-run-");
 }
 
 // Where a launch keeps the update values (the setting, the time of the last
@@ -414,12 +415,10 @@ inline bool IsTestStoreName(std::string_view name, std::string_view ownName = {}
     return true;
 }
 
-inline std::optional<std::string> ParseTestStoreFlag(std::string_view argument, TestStoreKind kind,
-                                                     std::string_view ownName = {}) {
-    if (!StartsWith(argument, kTestStoreFlag)) {
-        return std::nullopt;
-    }
-    const std::string_view value = argument.substr(kTestStoreFlag.size());
+// The value of a test store flag, checked as above; shared with
+// --first-run-store (core/FirstRun.h).
+inline std::optional<std::string> ParseTestStoreValue(std::string_view value, TestStoreKind kind,
+                                                      std::string_view ownName = {}) {
     if (kind == TestStoreKind::Path) {
         if (value.size() < 2 || value.front() != '/' || value.size() > 4096 ||
             value.find('\0') != std::string_view::npos) {
@@ -431,6 +430,14 @@ inline std::optional<std::string> ParseTestStoreFlag(std::string_view argument, 
         return std::nullopt;
     }
     return std::string(value);
+}
+
+inline std::optional<std::string> ParseTestStoreFlag(std::string_view argument, TestStoreKind kind,
+                                                     std::string_view ownName = {}) {
+    if (!StartsWith(argument, kTestStoreFlag)) {
+        return std::nullopt;
+    }
+    return ParseTestStoreValue(argument.substr(kTestStoreFlag.size()), kind, ownName);
 }
 
 inline std::optional<LocalEndpoint> ParseTestUrlFlag(std::string_view argument) {

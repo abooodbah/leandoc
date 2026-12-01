@@ -100,6 +100,25 @@
         </div>
       </section>
 
+      <section id="firstRunPanel" class="first-run" aria-labelledby="firstRunTitle" hidden>
+        <p id="firstRunTitle" class="first-run-title" data-i18n="first.title">Welcome to LeanDoc</p>
+        <div class="first-run-choices">
+          <div id="firstRunUpdate" class="first-run-choice" hidden>
+            <label class="settings-choice"><input id="firstRunUpdateCheck" type="checkbox" aria-describedby="firstRunUpdateNote" /><span data-i18n="settings.updateCheck">Check for a new version once a day</span></label>
+            <p id="firstRunUpdateNote" class="settings-note" data-i18n="settings.updateNote">LeanDoc asks GitHub (api.github.com) for the number of its latest release. GitHub sees your IP address. Off unless you turn it on.</p>
+          </div>
+          <div id="firstRunDefault" class="first-run-choice" hidden>
+            <label class="settings-choice"><input id="firstRunDefaultApp" type="checkbox" aria-describedby="firstRunDefaultNote" /><span data-i18n="settings.defaultApp">Make LeanDoc the default for Word documents</span></label>
+            <p id="firstRunDefaultNote" class="settings-note" data-i18n="settings.defaultAppNote">Opens Windows Settings, where you choose LeanDoc. LeanDoc never changes a default itself.</p>
+          </div>
+        </div>
+        <div class="first-run-actions">
+          <button id="firstRunSave" class="button button-primary" type="button" data-i18n="first.save">Save</button>
+          <button id="firstRunLater" class="button button-ghost" type="button" data-i18n="first.later">Not now</button>
+          <button id="firstRunNever" class="button button-ghost" type="button" data-i18n="first.never">Don't ask again</button>
+        </div>
+      </section>
+
       <section id="fidelityBar" class="fidelity" aria-label="Fidelity notes" data-i18n-aria-label="fidelity.label" hidden>
         <div class="fidelity-row">
           <svg class="fidelity-icon" viewBox="0 0 16 16" aria-hidden="true">
@@ -219,6 +238,11 @@
         <label class="settings-choice"><input id="settingsUpdateCheck" type="checkbox" aria-describedby="settingsUpdateNote" /><span data-i18n="settings.updateCheck">Check for a new version once a day</span></label>
         <p id="settingsUpdateNote" class="settings-note" data-i18n="settings.updateNote">LeanDoc asks GitHub (api.github.com) for the number of its latest release. GitHub sees your IP address. Off unless you turn it on.</p>
       </fieldset>
+
+      <div id="settingsDefaultApp" class="settings-group" hidden>
+        <button id="settingsDefaultAppButton" class="button button-secondary" type="button" aria-describedby="settingsDefaultAppNote" data-i18n="settings.defaultApp">Make LeanDoc the default for Word documents</button>
+        <p id="settingsDefaultAppNote" class="settings-note" data-i18n="settings.defaultAppNote">Opens Windows Settings, where you choose LeanDoc. LeanDoc never changes a default itself.</p>
+      </div>
 
       <h3 class="settings-label" data-i18n="settings.shortcuts">Keyboard shortcuts</h3>
       <div id="shortcutList" class="shortcut-list"></div>

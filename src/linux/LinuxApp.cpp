@@ -435,6 +435,7 @@ LinuxApp::LinuxApp(
     : application_(application),
       assetRoot_(ResolveAssetRoot()),
       updateStore_(options.updateStore),
+      firstRunStore_(options.firstRunStore),
       updateEndpoint_(options.updateEndpoint),
       updateNow_(options.updateNow),
       smokeTest_(options.smokeTest),
@@ -443,7 +444,8 @@ LinuxApp::LinuxApp(
       testScript_(options.testScript) {
     // Test mode: a smoke test or any test hook (core/UpdateCheck.h).
     const bool testHook = TimingEnabled() || exitAfterRenderMs_.has_value() || testScript_.has_value() ||
-                          updateEndpoint_.has_value() || updateNow_.has_value() || updateStore_.has_value();
+                          updateEndpoint_.has_value() || updateNow_.has_value() || updateStore_.has_value() ||
+                          firstRunStore_.has_value();
     updateRules_ = update::RulesForLaunch(smokeTest_, testHook, updateEndpoint_.has_value(),
                                           updateStore_.has_value());
 }
@@ -1143,6 +1145,15 @@ void LinuxApp::HandleMessage(JSCValue* message) {
         if (const auto version = StringProperty(message, "version")) {
             DismissUpdate(*version);
         }
+    } else if (*type == "firstRunAnswer") {
+        // The first run is recorded when the panel appears; only the trace
+        // hears which button closed it. Save's choices arrive as their own
+        // messages (setUpdateCheck).
+        if (const auto choice = StringProperty(message, "choice")) {
+            if (const auto parsed = first_run::ParseChoice(*choice); parsed && TimingEnabled()) {
+                TraceTiming("first-run-answered", std::string("choice=") + first_run::ChoiceName(*parsed));
+            }
+        }
     } else if (*type == "reload") {
         if (Tab* tab = ActiveTab()) {
             // A reload asks for the document again, even after the renderer
@@ -1190,7 +1201,7 @@ void LinuxApp::HandleRendered(JSCValue* message, bool failed) {
         firstRenderSeen_ = true;
     }
     firstPageShown_ = true;
-    MaybeCheckForUpdate();
+    OnFirstPageShown();
     if (!smokeTest_) {
         return;
     }
@@ -1292,7 +1303,7 @@ void LinuxApp::SendEmpty() {
                 [](gpointer data) {
                     auto* app = static_cast<LinuxApp*>(data);
                     app->firstPageIdle_ = 0;
-                    app->MaybeCheckForUpdate();
+                    app->OnFirstPageShown();
                 },
                 this);
         }
@@ -1529,6 +1540,13 @@ void LinuxApp::LoadSettings() {
         }
         g_key_file_unref(store);
     }
+    if (updateRules_.values != update::UpdateValues::UserSettings && firstRunStore_) {
+        GKeyFile* store = g_key_file_new();
+        if (g_key_file_load_from_file(store, firstRunStore_->c_str(), G_KEY_FILE_NONE, nullptr)) {
+            firstRunDecided_ = g_key_file_get_boolean(store, "FirstRun", "Shown", nullptr) == TRUE;
+        }
+        g_key_file_unref(store);
+    }
     // The smoke tests stand a choice in with LEANDOC_SMOKE_LANGUAGE; it is
     // never saved (SaveSettings does nothing in smoke mode).
     if (smokeTest_) {
@@ -1563,6 +1581,7 @@ void LinuxApp::LoadSavedSettings() {
     }
     if (updateRules_.values == update::UpdateValues::UserSettings) {
         ReadUpdateValues(settings, &updateEnabled_, &updateLastCheck_, &updateDismissed_);
+        firstRunDecided_ = g_key_file_get_boolean(settings, "FirstRun", "Shown", nullptr) == TRUE;
     }
     // Recent paths are stored as file URIs, which are ASCII whatever the
     // file name bytes. Older settings stored plain paths; both are read.
@@ -1616,9 +1635,65 @@ void LinuxApp::SaveSettings() const {
     }
     g_key_file_set_string_list(settings, "Reader", "Recent", recent.data(), recent.size());
     // The [Updates] group is not written here: each update value is written
-    // alone when it changes (WriteUpdateValue).
+    // alone when it changes (WriteUpdateValue). The first-run record only
+    // ever becomes true, so writing it here cannot undo another process's.
+    if (updateRules_.values == update::UpdateValues::UserSettings && firstRunDecided_) {
+        g_key_file_set_boolean(settings, "FirstRun", "Shown", TRUE);
+    }
     WriteKeyFile(settings, settingsPath);
     g_key_file_unref(settings);
+}
+
+void LinuxApp::OnFirstPageShown() {
+    MaybeShowFirstRun();
+    MaybeCheckForUpdate();
+}
+
+// Linux has no default app part: there is no simple, safe page to send the
+// user to, and LeanDoc never changes a default itself.
+void LinuxApp::MaybeShowFirstRun() {
+    first_run::Situation situation;
+    situation.smokeTest = smokeTest_;
+    situation.testMode = updateRules_.values != update::UpdateValues::UserSettings;
+    situation.testStore = firstRunStore_.has_value();
+    situation.decided = firstRunDecided_;
+    situation.updateCheckAvailable = true;
+    const first_run::Offer offer = first_run::Decide(situation);
+    if (!offer.decide) {
+        return;
+    }
+    firstRunDecided_ = true;
+    SaveFirstRun();
+    if (!offer.show) {
+        return;
+    }
+    SendJson(std::string("{\"type\":\"firstRun\",\"updateCheck\":") + (offer.updateCheck ? "true" : "false") +
+             ",\"defaultApp\":" + (offer.defaultApp ? "true" : "false") + "}");
+    if (TimingEnabled()) {
+        TraceTiming("first-run-shown");
+    }
+}
+
+// The record is written alone, in the user's settings or, in test mode,
+// only in --first-run-store.
+void LinuxApp::SaveFirstRun() const {
+    if (smokeTest_) {
+        return;
+    }
+    std::filesystem::path path;
+    if (updateRules_.values == update::UpdateValues::UserSettings) {
+        path = SettingsFilePath();
+    } else if (firstRunStore_) {
+        path = *firstRunStore_;
+    } else {
+        return;
+    }
+    GKeyFile* file = g_key_file_new();
+    if (LoadKeyFile(file, path)) {
+        g_key_file_set_boolean(file, "FirstRun", "Shown", TRUE);
+        WriteKeyFile(file, path);
+    }
+    g_key_file_unref(file);
 }
 
 bool LinuxApp::WriteUpdateValue(const char* key) const {

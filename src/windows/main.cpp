@@ -55,6 +55,14 @@ LaunchOptions ParseArguments() {
             leandoc::update::IsTestHookArgument(leandoc::windows_host::WideToUtf8(argument))) {
             options.testHook = true;
         }
+        if (!afterSeparator && argument.rfind(L"--first-run-", 0) == 0) {
+            const std::string narrow = leandoc::windows_host::WideToUtf8(argument);
+            if (const auto store = leandoc::first_run::ParseTestStoreFlag(
+                    narrow, leandoc::update::TestStoreKind::Name)) {
+                options.firstRunStore = store;
+            }
+            continue;
+        }
         if (!afterSeparator && argument.rfind(L"--update-check-", 0) == 0) {
             const std::string narrow = leandoc::windows_host::WideToUtf8(argument);
             if (const auto endpoint = leandoc::update::ParseTestUrlFlag(narrow)) {

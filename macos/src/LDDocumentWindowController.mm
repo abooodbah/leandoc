@@ -10,6 +10,7 @@
 #import <WebKit/WebKit.h>
 
 #include "leandoc-version.h"
+#include "core/FirstRun.h"
 #include "core/Links.h"
 #include "core/ReaderSettings.h"
 
@@ -354,6 +355,10 @@ static BOOL LDIsAllowedMenuItem(NSMenuItem *item) {
     }];
 }
 
+- (void)sendFirstRunWithUpdateCheck:(BOOL)updateCheck defaultApp:(BOOL)defaultApp {
+    [self deliver:@{@"type" : @"firstRun", @"updateCheck" : @(updateCheck), @"defaultApp" : @(defaultApp)}];
+}
+
 - (void)sendUpdate {
     NSString *version = [Delegate() pendingUpdateVersion];
     if (_readerReady && version != nil) {
@@ -395,7 +400,7 @@ static BOOL LDIsAllowedMenuItem(NSMenuItem *item) {
     [self deliver:payload];
     // The empty page is the first page a launch without a document shows.
     if ([payload[@"type"] isEqualToString:@"empty"]) {
-        [Delegate() pageShown];
+        [Delegate() pageShownBy:self];
     }
     if (_smokeCompletion != nil && ![payload[@"type"] isEqualToString:@"document"]) {
         [self finishSmoke:NO detail:@"the smoke fixture did not produce a renderable package"];
@@ -524,6 +529,14 @@ static BOOL LDIsAllowedMenuItem(NSMenuItem *item) {
         if (version != nil) {
             [Delegate() dismissUpdateVersion:version];
         }
+    } else if ([type isEqualToString:@"firstRunAnswer"]) {
+        // The first run is recorded when the panel appears; only the trace
+        // hears which button closed it. Save's choice arrives as
+        // setUpdateCheck.
+        NSString *choice = StringValue(body, @"choice");
+        if (choice != nil && leandoc::first_run::ParseChoice(choice.UTF8String ?: "") && LDTimingEnabled()) {
+            LDTraceTiming(@"first-run-answered", [@"choice=" stringByAppendingString:choice]);
+        }
     } else if ([type isEqualToString:@"reload"]) {
         // A reload asks for the document again, even after the renderer
         // stopped on it.
@@ -558,7 +571,7 @@ static BOOL LDIsAllowedMenuItem(NSMenuItem *item) {
                                                  generation, pages ?: @0, milliseconds ?: @0]);
     }
     [Delegate() documentDidRender];
-    [Delegate() pageShown];
+    [Delegate() pageShownBy:self];
     if (_smokeCompletion != nil && !_smokeRendered) {
         _smokeRendered = YES;
         _smokeRenderMs = milliseconds.unsignedIntegerValue;
