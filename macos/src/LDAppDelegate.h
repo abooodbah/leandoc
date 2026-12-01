@@ -4,6 +4,8 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+@class LDDocumentWindowController;
+
 @interface LDAppDelegate : NSObject <NSApplicationDelegate>
 
 @property(nonatomic, readonly) BOOL smokeTesting;
