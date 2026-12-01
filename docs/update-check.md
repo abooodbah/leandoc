@@ -205,7 +205,9 @@ No test contacts GitHub.
   pre-release, bad JSON, 403, 429, an answer over 1 MiB, a redirect and no
   server show nothing and leave the document shown; a 64 MiB answer is not
   read past the first MiB or so; a check turned off while its answer is on
-  the way shows nothing, and turning it on again brings nothing back; a
+  the way shows nothing, turning it on again brings nothing back, and the
+  host then opens no release page for that version; turning the check off
+  after a notice forgets the version found too; a
   launch with test hooks but no test address does not check, and without a
   store starts with the check off whatever the user's settings say; the
   release page button opens only the address the host built; a smoke test
