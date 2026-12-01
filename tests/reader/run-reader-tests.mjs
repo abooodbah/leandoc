@@ -2787,7 +2787,8 @@ describe("equations are drawn as MathML (assets/math.js)", () => {
         maths: Array.from(document.querySelectorAll("#docBody math")).map((math) => math.textContent),
         text: document.getElementById("docBody").textContent
       }));
-      assert.deepEqual(result.maths, ["x2y1z", "x2y1z"], "both runs numbered 0 draw the first carrier's equation");
+      assert.deepEqual(result.maths, ["x2y1z", "x2y1z", "w=3"],
+        "both runs numbered 0 draw the first carrier's equation, and carrier 1 its own");
       assert.ok(!result.text.includes("HIDDEN"), "a second carrier with the same number never shows");
       assert.ok(!result.text.includes("[Equation]"));
     });

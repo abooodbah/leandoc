@@ -209,16 +209,18 @@ export async function makeUndrawableDocx() {
 }
 
 // Carrier numbers written where the core never writes them: inside the
-// equation (a run's and an object's properties), and a second carrier with
-// the same number. The reader draws each carrier's own equation, once.
+// equation (a run's and an object's properties, one of them naming the
+// next carrier's number), and a second carrier with the same number. The
+// reader draws each carrier's own equation.
 export async function makeHijackedDocx() {
-  const forgedStyle = '<w:rPr><w:rStyle w:val="LeanDocEquation0"/></w:rPr>';
+  const forgedStyle = (number) => `<w:rPr><w:rStyle w:val="LeanDocEquation${number}"/></w:rPr>`;
   const own = `<m:oMath><m:sSup><m:e>${x}</m:e><m:sup>${mathRun("2")}</m:sup></m:sSup>` +
-    `<m:r>${forgedStyle}<m:t>y</m:t></m:r><m:f><m:fPr><m:ctrlPr>${forgedStyle}</m:ctrlPr></m:fPr>` +
+    `<m:r>${forgedStyle(1)}<m:t>y</m:t></m:r><m:f><m:fPr><m:ctrlPr>${forgedStyle(0)}</m:ctrlPr></m:fPr>` +
     `<m:num>${mathRun("1")}</m:num><m:den>${mathRun("z")}</m:den></m:f></m:oMath>`;
   const body = `<w:p><w:r><w:t xml:space="preserve">own: </w:t></w:r>${carrier(own, 0)}</w:p>` +
-    `<w:p><w:r><w:t xml:space="preserve">second: </w:t></w:r>${carrier(`<m:oMath>${mathRun("HIDDEN")}</m:oMath>`, 0)}</w:p>`;
-  return rawPackage(body, 2);
+    `<w:p><w:r><w:t xml:space="preserve">second: </w:t></w:r>${carrier(`<m:oMath>${mathRun("HIDDEN")}</m:oMath>`, 0)}</w:p>` +
+    `<w:p><w:r><w:t xml:space="preserve">next: </w:t></w:r>${carrier(`<m:oMath>${mathRun("w=3")}</m:oMath>`, 1)}</w:p>`;
+  return rawPackage(body, 3);
 }
 
 async function rawPackage(body, equations) {
