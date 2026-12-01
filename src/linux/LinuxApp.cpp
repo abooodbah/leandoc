@@ -2,6 +2,7 @@
 
 #include <gio/gdesktopappinfo.h>
 #include <gio/gio.h>
+#include <libsoup/soup.h>
 #if defined(__GLIBC__)
 #include <malloc.h>
 #endif
@@ -10,8 +11,10 @@
 #include <array>
 #include <charconv>
 #include <chrono>
+#include <ctime>
 #include <cstdio>
 #include <cstring>
+#include <memory>
 #include <optional>
 #include <string_view>
 #include <utility>
@@ -119,6 +122,24 @@ std::filesystem::path CanonicalPath(const std::filesystem::path& path) {
 std::filesystem::path SettingsFilePath() {
     return std::filesystem::path(g_get_user_config_dir()) / "leandoc" / "settings.ini";
 }
+
+}  // namespace
+
+// A test store must never be the user's own settings file
+// (core/UpdateCheck.h): not by its path, a symbolic link, or a hard link.
+bool IsUserSettingsFile(const std::string& path) {
+    std::error_code error;
+    const auto store = std::filesystem::weakly_canonical(std::filesystem::path(path), error);
+    std::error_code settingsError;
+    const auto settings = std::filesystem::weakly_canonical(SettingsFilePath(), settingsError);
+    if (!error && !settingsError && store == settings) {
+        return true;
+    }
+    std::error_code sameError;
+    return std::filesystem::equivalent(std::filesystem::path(path), SettingsFilePath(), sameError) && !sameError;
+}
+
+namespace {
 
 std::optional<const char*> AssetContentType(const std::filesystem::path& path) {
     const std::string extension = LowercaseAscii(path.extension().string());
@@ -233,6 +254,47 @@ bool DecodeAppPath(const char* uri, std::string& decodedPath) {
 }
 
 // Splits a GKeyFile list value on unescaped ';' and undoes "\;" and "\\".
+// The [Updates] group, in the user's settings.ini or in a test store. The
+// update check is off unless the file says true.
+void ReadUpdateValues(GKeyFile* file, bool* enabled, std::int64_t* last, std::string* dismissed) {
+    *enabled = g_key_file_get_boolean(file, "Updates", "Check", nullptr) == TRUE;
+    *last = g_key_file_get_int64(file, "Updates", "LastCheck", nullptr);
+    if (char* value = g_key_file_get_string(file, "Updates", "Dismissed", nullptr)) {
+        if (update::ParseVersion(value)) {
+            *dismissed = value;
+        }
+        g_free(value);
+    }
+}
+
+// Writes a key file whole, creating its folder. False when it could not.
+bool WriteKeyFile(GKeyFile* file, const std::filesystem::path& path) {
+    if (g_mkdir_with_parents(path.parent_path().c_str(), 0700) != 0) {
+        return false;
+    }
+    gsize length = 0;
+    char* data = g_key_file_to_data(file, &length, nullptr);
+    if (data == nullptr) {
+        return false;
+    }
+    const bool written =
+        g_file_set_contents(path.c_str(), data, static_cast<gssize>(length), nullptr) == TRUE;
+    g_free(data);
+    return written;
+}
+
+// Loads a key file that may not exist yet. False when a file is there but
+// is not a key file, so it is neither read nor written over.
+bool LoadKeyFile(GKeyFile* file, const std::filesystem::path& path) {
+    GError* error = nullptr;
+    if (g_key_file_load_from_file(file, path.c_str(), G_KEY_FILE_KEEP_COMMENTS, &error)) {
+        return true;
+    }
+    const bool missing = g_error_matches(error, G_FILE_ERROR, G_FILE_ERROR_NOENT);
+    g_clear_error(&error);
+    return missing;
+}
+
 std::vector<std::string> SplitKeyFileList(std::string_view raw) {
     std::vector<std::string> entries;
     std::string current;
@@ -266,6 +328,16 @@ std::optional<std::string> StringProperty(JSCValue* object, const char* name) {
             }
             g_free(text);
         }
+    }
+    g_clear_object(&value);
+    return result;
+}
+
+std::optional<bool> BoolProperty(JSCValue* object, const char* name) {
+    JSCValue* value = jsc_value_object_get_property(object, name);
+    std::optional<bool> result;
+    if (value != nullptr && jsc_value_is_boolean(value)) {
+        result = jsc_value_to_boolean(value) == TRUE;
     }
     g_clear_object(&value);
     return result;
@@ -362,10 +434,19 @@ LinuxApp::LinuxApp(
     GtkApplication* application, const HostOptions& options, int* smokeExitCode)
     : application_(application),
       assetRoot_(ResolveAssetRoot()),
+      updateStore_(options.updateStore),
+      updateEndpoint_(options.updateEndpoint),
+      updateNow_(options.updateNow),
       smokeTest_(options.smokeTest),
       exitAfterRenderMs_(options.exitAfterRenderMs),
       smokeExitCode_(smokeExitCode),
-      testScript_(options.testScript) {}
+      testScript_(options.testScript) {
+    // Test mode: a smoke test or any test hook (core/UpdateCheck.h).
+    const bool testHook = TimingEnabled() || exitAfterRenderMs_.has_value() || testScript_.has_value() ||
+                          updateEndpoint_.has_value() || updateNow_.has_value() || updateStore_.has_value();
+    updateRules_ = update::RulesForLaunch(smokeTest_, testHook, updateEndpoint_.has_value(),
+                                          updateStore_.has_value());
+}
 
 LinuxApp::~LinuxApp() {
     if (reloadTimer_ != 0) {
@@ -389,11 +470,20 @@ LinuxApp::~LinuxApp() {
     if (heapTrimTimer_ != 0) {
         g_source_remove(heapTrimTimer_);
     }
+    if (firstPageIdle_ != 0) {
+        g_source_remove(firstPageIdle_);
+    }
     if (scriptCancel_ != nullptr) {
         // Pending script reads and evaluations finish as cancelled and never
         // touch this object again.
         g_cancellable_cancel(scriptCancel_);
         g_clear_object(&scriptCancel_);
+    }
+    if (updateCancel_ != nullptr) {
+        // An update check still in flight finishes as cancelled and never
+        // touches this object again.
+        g_cancellable_cancel(updateCancel_);
+        g_clear_object(&updateCancel_);
     }
     g_clear_object(&scriptStream_);
     ClearPackage();
@@ -957,6 +1047,7 @@ void LinuxApp::HandleMessage(JSCValue* message) {
         SendHost();
         SendTheme();
         SendTabs();
+        SendUpdate();
         ShowActiveTab(false);
         if (testScript_ && !scriptStarted_) {
             StartTestScript();
@@ -1029,6 +1120,29 @@ void LinuxApp::HandleMessage(JSCValue* message) {
         if (const auto id = UnsignedProperty(message, "id")) {
             CloseTab(*id);
         }
+    } else if (*type == "setUpdateCheck") {
+        if (const auto enabled = BoolProperty(message, "enabled")) {
+            updateEnabled_ = *enabled;
+            if (!updateEnabled_) {
+                // Turned off: nothing found earlier is kept or shown, and an
+                // answer still on its way is dropped.
+                updateFound_.reset();
+                ++updateGeneration_;
+            }
+            WriteUpdateValue("Check");
+            // The box shows what was saved: a choice that could not be
+            // written does not stay shown.
+            RefreshUpdateValues();
+            MaybeCheckForUpdate();
+        }
+    } else if (*type == "openRelease") {
+        if (const auto version = StringProperty(message, "version")) {
+            OpenRelease(*version);
+        }
+    } else if (*type == "dismissUpdate") {
+        if (const auto version = StringProperty(message, "version")) {
+            DismissUpdate(*version);
+        }
     } else if (*type == "reload") {
         if (Tab* tab = ActiveTab()) {
             // A reload asks for the document again, even after the renderer
@@ -1075,6 +1189,8 @@ void LinuxApp::HandleRendered(JSCValue* message, bool failed) {
         }
         firstRenderSeen_ = true;
     }
+    firstPageShown_ = true;
+    MaybeCheckForUpdate();
     if (!smokeTest_) {
         return;
     }
@@ -1139,7 +1255,9 @@ void LinuxApp::SendHost() {
     json += settings::LanguageName(language_);
     json += "\",\"systemLanguage\":\"";
     AppendJson(json, systemLanguage_);
-    json += "\"}";
+    json += "\",\"updateCheck\":{\"available\":true,\"enabled\":";
+    json += updateEnabled_ ? "true" : "false";
+    json += "}}";
     SendJson(json);
 }
 
@@ -1166,6 +1284,19 @@ void LinuxApp::SendTabs() {
 }
 
 void LinuxApp::SendEmpty() {
+    // The empty page is the first page a launch without a document shows.
+    if (readerReady_) {
+        firstPageShown_ = true;
+        if (firstPageIdle_ == 0) {
+            firstPageIdle_ = g_idle_add_once(
+                [](gpointer data) {
+                    auto* app = static_cast<LinuxApp*>(data);
+                    app->firstPageIdle_ = 0;
+                    app->MaybeCheckForUpdate();
+                },
+                this);
+        }
+    }
     // Paths are shown by their display names (valid UTF-8 whatever the
     // file system bytes) and opened back by index.
     std::string json = "{\"type\":\"empty\",\"recent\":[";
@@ -1191,10 +1322,213 @@ void LinuxApp::SendStatus(std::string_view message, std::string_view tone) {
     SendJson(json);
 }
 
+// Update check -----------------------------------------------------------
+
+namespace {
+
+// What the worker thread hands back: the body of a 200 answer, or nothing.
+struct UpdateRequest {
+    std::string url;
+};
+
+}  // namespace
+
+std::int64_t LinuxApp::UpdateClock() const {
+    return updateNow_ ? *updateNow_ : static_cast<std::int64_t>(std::time(nullptr));
+}
+
+void LinuxApp::SendUpdate() {
+    if (update::ShowsNotice(updateEnabled_, updateFound_, updateDismissed_)) {
+        SendJson(update::UpdateMessageJson(*updateFound_, update::InstallSource::Unknown));
+    }
+}
+
+// At most one request a day, and only when the user turned the check on,
+// after the first page is shown, never in a smoke test, and with another
+// test hook only against a test address. The time is saved before the
+// request starts, so a failed or slow check still counts.
+void LinuxApp::MaybeCheckForUpdate() {
+    if (!updateRules_.mayCheck || !updateEnabled_ || !firstPageShown_ || updateStarted_) {
+        return;
+    }
+    // Another process may have checked, or turned the check off, meanwhile.
+    if (!RefreshUpdateValues() || !updateEnabled_) {
+        return;
+    }
+    const std::int64_t now = UpdateClock();
+    if (!update::CheckIsDue(now, updateLastCheck_)) {
+        return;
+    }
+    // The time is saved before the request; if it does not stick, there is
+    // no request, or every launch would make one.
+    const std::int64_t previous = updateLastCheck_;
+    updateLastCheck_ = now;
+    if (!WriteUpdateValue("LastCheck")) {
+        updateLastCheck_ = previous;
+        return;
+    }
+    updateStarted_ = true;
+    updateRequestGeneration_ = updateGeneration_;
+    if (TimingEnabled()) {
+        TraceTiming("update-check-started");
+    }
+    auto* request = new UpdateRequest;
+    request->url = updateEndpoint_ ? "http://127.0.0.1:" + std::to_string(updateEndpoint_->port) +
+                                         updateEndpoint_->path
+                                   : update::kUrl;
+    updateCancel_ = g_cancellable_new();
+    GTask* task = g_task_new(nullptr, updateCancel_, OnUpdateFinished, this);
+    g_task_set_task_data(task, request, [](gpointer data) {
+        delete static_cast<UpdateRequest*>(data);
+    });
+    g_task_run_in_thread(task, OnUpdateRequest);
+    g_object_unref(task);
+}
+
+// Runs on a worker thread. libsoup, the HTTP library WebKitGTK uses, sends
+// one GET with a fixed User-Agent and Accept header: no cookie jar, no
+// cache, no redirect followed. Reading stops once the answer passes
+// kMaximumResponseBytes, and such an answer is dropped.
+void LinuxApp::OnUpdateRequest(GTask* task, gpointer, gpointer data, GCancellable* taskCancel) {
+    const auto* request = static_cast<UpdateRequest*>(data);
+    // libsoup's timeout is for each pause; this deadline is for the whole
+    // request. A timer on the main loop cancels it after kTimeoutSeconds,
+    // and closing LeanDoc (taskCancel) cancels it too.
+    GCancellable* cancel = g_cancellable_new();
+    const gulong chained =
+        taskCancel != nullptr
+            ? g_cancellable_connect(taskCancel,
+                                    G_CALLBACK(+[](GCancellable*, gpointer deadline) {
+                                        g_cancellable_cancel(G_CANCELLABLE(deadline));
+                                    }),
+                                    cancel, nullptr)
+            : 0;
+    GSource* timer = g_timeout_source_new_seconds(update::kTimeoutSeconds);
+    g_source_set_callback(
+        timer,
+        [](gpointer deadline) -> gboolean {
+            g_cancellable_cancel(G_CANCELLABLE(deadline));
+            return G_SOURCE_REMOVE;
+        },
+        g_object_ref(cancel), g_object_unref);
+    g_source_attach(timer, nullptr);
+    SoupSession* session = soup_session_new_with_options(
+        "user-agent", update::kUserAgent, "timeout", update::kTimeoutSeconds, nullptr);
+    SoupMessage* message = soup_message_new("GET", request->url.c_str());
+    std::string* body = nullptr;
+    if (message != nullptr) {
+        soup_message_add_flags(message, SOUP_MESSAGE_NO_REDIRECT);
+        soup_message_headers_replace(
+            soup_message_get_request_headers(message), "Accept", update::kAccept);
+        GError* error = nullptr;
+        GInputStream* stream = soup_session_send(session, message, cancel, &error);
+        if (stream != nullptr && soup_message_get_status(message) == SOUP_STATUS_OK) {
+            auto text = std::make_unique<std::string>();
+            char buffer[16384];
+            bool complete = false;
+            for (;;) {
+                const gssize read =
+                    g_input_stream_read(stream, buffer, sizeof(buffer), cancel, &error);
+                if (read <= 0) {
+                    complete = read == 0;
+                    break;
+                }
+                if (text->size() + static_cast<std::size_t>(read) > update::kMaximumResponseBytes) {
+                    break;
+                }
+                text->append(buffer, static_cast<std::size_t>(read));
+            }
+            if (complete) {
+                body = text.release();
+            }
+        }
+        if (stream != nullptr) {
+            g_input_stream_close(stream, nullptr, nullptr);
+            g_object_unref(stream);
+        }
+        g_clear_error(&error);
+        g_object_unref(message);
+    }
+    g_object_unref(session);
+    g_source_destroy(timer);
+    g_source_unref(timer);
+    if (chained != 0) {
+        g_cancellable_disconnect(taskCancel, chained);
+    }
+    g_object_unref(cancel);
+    g_task_return_pointer(task, body, [](gpointer value) {
+        delete static_cast<std::string*>(value);
+    });
+}
+
+void LinuxApp::OnUpdateFinished(GObject*, GAsyncResult* result, gpointer data) {
+    GTask* task = G_TASK(result);
+    GCancellable* cancel = g_task_get_cancellable(task);
+    std::string* body = static_cast<std::string*>(g_task_propagate_pointer(task, nullptr));
+    if (cancel == nullptr || !g_cancellable_is_cancelled(cancel)) {
+        static_cast<LinuxApp*>(data)->FinishUpdateCheck(body);
+    }
+    delete body;
+}
+
+// Offline, rate limited, an error status, or JSON that is not a newer
+// release: nothing is shown.
+void LinuxApp::FinishUpdateCheck(const std::string* body) {
+    g_clear_object(&updateCancel_);
+    const auto current = update::ParseVersion(LEANDOC_VERSION);
+    const auto found =
+        body != nullptr && current ? update::NewerRelease(*body, *current) : std::nullopt;
+    if (TimingEnabled()) {
+        TraceTiming("update-check-finished",
+                    "found=" + (found ? update::VersionString(*found) : std::string("none")));
+    }
+    // A check the user turned off while it was in flight keeps nothing, even
+    // if it is on again now.
+    if (!found || !updateEnabled_ || updateRequestGeneration_ != updateGeneration_) {
+        return;
+    }
+    updateFound_ = found;
+    // A version dismissed, or the check turned off, in another process
+    // meanwhile is not shown.
+    RefreshUpdateValues();
+    SendUpdate();
+}
+
+// The release page is built from the version this session found; the page
+// only names it.
+void LinuxApp::OpenRelease(std::string_view version) {
+    const auto asked = update::ParseVersion(version);
+    if (!updateFound_ || !asked || update::VersionString(*asked) != update::VersionString(*updateFound_)) {
+        return;
+    }
+    GError* error = nullptr;
+    if (!g_app_info_launch_default_for_uri(update::ReleaseUrl(*updateFound_).c_str(), nullptr, &error)) {
+        g_clear_error(&error);
+        SendStatus("Linux could not open that link.", "error");
+    }
+}
+
+void LinuxApp::DismissUpdate(std::string_view version) {
+    const auto asked = update::ParseVersion(version);
+    if (!updateFound_ || !asked || update::VersionString(*asked) != update::VersionString(*updateFound_)) {
+        return;
+    }
+    updateDismissed_ = update::VersionString(*updateFound_);
+    updateFound_.reset();
+    WriteUpdateValue("Dismissed");
+}
+
 void LinuxApp::LoadSettings() {
     const char* const* languages = g_get_language_names();
     systemLanguage_ = languages != nullptr && languages[0] != nullptr ? languages[0] : "";
     LoadSavedSettings();
+    if (updateRules_.values == update::UpdateValues::TestStore) {
+        GKeyFile* store = g_key_file_new();
+        if (g_key_file_load_from_file(store, updateStore_->c_str(), G_KEY_FILE_NONE, nullptr)) {
+            ReadUpdateValues(store, &updateEnabled_, &updateLastCheck_, &updateDismissed_);
+        }
+        g_key_file_unref(store);
+    }
     // The smoke tests stand a choice in with LEANDOC_SMOKE_LANGUAGE; it is
     // never saved (SaveSettings does nothing in smoke mode).
     if (smokeTest_) {
@@ -1227,6 +1561,9 @@ void LinuxApp::LoadSavedSettings() {
         language_ = settings::ParseLanguage(language);
         g_free(language);
     }
+    if (updateRules_.values == update::UpdateValues::UserSettings) {
+        ReadUpdateValues(settings, &updateEnabled_, &updateLastCheck_, &updateDismissed_);
+    }
     // Recent paths are stored as file URIs, which are ASCII whatever the
     // file name bytes. Older settings stored plain paths; both are read.
     // The raw value is split here because GKeyFile refuses a whole list
@@ -1252,15 +1589,16 @@ void LinuxApp::LoadSavedSettings() {
     g_key_file_unref(settings);
 }
 
+// Loads the file first and sets only LeanDoc's own keys, so a group this
+// launch does not write (the [Updates] group in test mode, or anything
+// another version wrote) stays as it was.
 void LinuxApp::SaveSettings() const {
     if (smokeTest_) {
         return;
     }
     const auto settingsPath = SettingsFilePath();
-    if (g_mkdir_with_parents(settingsPath.parent_path().c_str(), 0700) != 0) {
-        return;
-    }
     GKeyFile* settings = g_key_file_new();
+    g_key_file_load_from_file(settings, settingsPath.c_str(), G_KEY_FILE_KEEP_COMMENTS, nullptr);
     g_key_file_set_string(settings, "Reader", "Theme", ThemeName().c_str());
     g_key_file_set_string(settings, "Reader", "View", view_.c_str());
     g_key_file_set_string(settings, "Reader", "PageColor", settings::PageColorName(pageColor_));
@@ -1277,13 +1615,69 @@ void LinuxApp::SaveSettings() const {
         recent.push_back(uri.c_str());
     }
     g_key_file_set_string_list(settings, "Reader", "Recent", recent.data(), recent.size());
-    gsize length = 0;
-    char* data = g_key_file_to_data(settings, &length, nullptr);
+    // The [Updates] group is not written here: each update value is written
+    // alone when it changes (WriteUpdateValue).
+    WriteKeyFile(settings, settingsPath);
     g_key_file_unref(settings);
-    if (data != nullptr) {
-        g_file_set_contents(settingsPath.c_str(), data, static_cast<gssize>(length), nullptr);
-        g_free(data);
+}
+
+bool LinuxApp::WriteUpdateValue(const char* key) const {
+    if (updateRules_.values == update::UpdateValues::Memory || smokeTest_) {
+        return true;
     }
+    const std::filesystem::path path = updateRules_.values == update::UpdateValues::TestStore
+                                           ? std::filesystem::path(*updateStore_)
+                                           : SettingsFilePath();
+    GKeyFile* file = g_key_file_new();
+    bool written = false;
+    if (LoadKeyFile(file, path)) {
+        if (g_strcmp0(key, "Check") == 0) {
+            g_key_file_set_boolean(file, "Updates", "Check", updateEnabled_ ? TRUE : FALSE);
+        } else if (g_strcmp0(key, "LastCheck") == 0) {
+            g_key_file_set_int64(file, "Updates", "LastCheck", updateLastCheck_);
+        } else {
+            g_key_file_set_string(file, "Updates", "Dismissed", updateDismissed_.c_str());
+        }
+        written = WriteKeyFile(file, path);
+    }
+    g_key_file_unref(file);
+    return written;
+}
+
+// Reads the saved values again and, when the setting differs from what the
+// page shows, tells the page, so the box always shows what the next launch
+// will do. A store that cannot be read counts as off, as it would then.
+bool LinuxApp::RefreshUpdateValues() {
+    const bool shown = updateEnabled_;
+    const bool loaded = ReloadUpdateValues();
+    if (!loaded) {
+        updateEnabled_ = false;
+    }
+    if (shown && !updateEnabled_) {
+        updateFound_.reset();
+        ++updateGeneration_;
+    }
+    if (shown != updateEnabled_ && readerReady_) {
+        SendHost();
+    }
+    return loaded;
+}
+
+bool LinuxApp::ReloadUpdateValues() {
+    if (updateRules_.values == update::UpdateValues::Memory) {
+        return true;
+    }
+    const std::filesystem::path path = updateRules_.values == update::UpdateValues::TestStore
+                                           ? std::filesystem::path(*updateStore_)
+                                           : SettingsFilePath();
+    GKeyFile* file = g_key_file_new();
+    const bool loaded = LoadKeyFile(file, path);
+    if (loaded) {
+        updateDismissed_.clear();
+        ReadUpdateValues(file, &updateEnabled_, &updateLastCheck_, &updateDismissed_);
+    }
+    g_key_file_unref(file);
+    return loaded;
 }
 
 void LinuxApp::AddRecent(const std::filesystem::path& path) {

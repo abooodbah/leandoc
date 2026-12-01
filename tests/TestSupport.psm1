@@ -188,8 +188,15 @@ function Get-LeanDocProcessTreeIds {
 function Start-LeanDocProcess {
     param(
         [Parameter(Mandatory = $true)][string]$ExePath,
-        [Parameter(Mandatory = $true)][string[]]$DocumentPaths
+        [Parameter(Mandatory = $true)][string[]]$DocumentPaths,
+        # Options before the documents, such as a test hook; no spaces or quotes.
+        [string[]]$Arguments = @()
     )
+    # Every test launch keeps the update values in a test store, never the
+    # user's own, and so never checks for updates (docs/update-check.md).
+    if (-not @($Arguments | Where-Object { $_ -like '--update-check-store=*' }).Count) {
+        $Arguments = @('--update-check-store=leandoc-tests-off') + @($Arguments)
+    }
     $resolvedExe = [System.IO.Path]::GetFullPath($ExePath)
     Assert-True (Test-Path -LiteralPath $resolvedExe -PathType Leaf) "LeanDoc executable is missing: $resolvedExe"
     foreach ($document in $DocumentPaths) {
@@ -201,7 +208,10 @@ function Start-LeanDocProcess {
     })
     $startInfo = [System.Diagnostics.ProcessStartInfo]::new()
     $startInfo.FileName = $resolvedExe
-    $startInfo.Arguments = '-- ' + ($quotedDocuments -join ' ')
+    foreach ($argument in $Arguments) {
+        Assert-True ($argument -match '^--[^\s"]+$') "A LeanDoc test option must be one word: $argument"
+    }
+    $startInfo.Arguments = ((@($Arguments) + @('--')) -join ' ') + ' ' + ($quotedDocuments -join ' ')
     $startInfo.UseShellExecute = $false
     $startInfo.WorkingDirectory = Split-Path -Parent $resolvedExe
     $process = [System.Diagnostics.Process]::Start($startInfo)

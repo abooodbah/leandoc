@@ -13,6 +13,9 @@ NS_ASSUME_NONNULL_BEGIN
 - (instancetype)initWithCoder:(NSCoder *)coder NS_UNAVAILABLE;
 
 - (void)documentContentDidChange;
+- (void)sendHost;
+// Tells the reader about a newer release, when the update check found one.
+- (void)sendUpdate;
 - (void)showStatus:(NSString *)message tone:(NSString *)tone;
 - (void)cycleTheme;
 

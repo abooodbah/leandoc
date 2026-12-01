@@ -863,6 +863,143 @@ describe("page colour", () => {
   });
 });
 
+// The version and the optional update check (docs/update-check.md). The
+// reader only shows what the host found and posts the user's choices; the
+// host makes the request and opens the release page.
+describe("version and update check in the reader", () => {
+  async function openSettingsPanel(host) {
+    await host.page.click("#settingsButton");
+    await host.page.waitForSelector("#settingsPanel:not([hidden])");
+  }
+
+  test("the settings panel names the host's version", async () => {
+    await withHost({ version: "0.9.0" }, async (host) => {
+      await openSettingsPanel(host);
+      assert.equal(await host.page.textContent("#settingsVersion"), "LeanDoc 0.9.0");
+      await host.send({ type: "host", platform: "linux", version: "0.10.12", editor: { kind: "web", label: "" }, tabs: true });
+      assert.equal(await host.page.textContent("#settingsVersion"), "LeanDoc 0.10.12", "the version is the host's");
+      await host.send({ type: "host", platform: "linux", version: "<b>x</b>", editor: { kind: "web", label: "" }, tabs: true });
+      assert.equal(await host.page.isHidden("#settingsVersion"), true, "a version that is not X.Y.Z is not shown");
+    });
+  });
+
+  test("a Store host offers no update check, and the page posts nothing about one", async () => {
+    await withHost({ version: "0.9.0" }, async (host) => {
+      await openSettingsPanel(host);
+      assert.equal(await host.page.isHidden("#settingsUpdates"), true, "no setting without updateCheck");
+      assert.equal(await host.page.textContent("#settingsVersion"), "LeanDoc 0.9.0", "the version line stays");
+      assert.equal(await host.page.isVisible("#settingsVersion"), true);
+      await host.send({ type: "update", version: "9.0.0" });
+      assert.equal(await host.page.isHidden("#updateBar"), true, "no notice without the check");
+      assert.deepEqual(host.messages.filter((message) => /update|release/i.test(message.type)), []);
+    });
+  });
+
+  test("the setting is off by default, and turning it on or off posts the choice", async () => {
+    await withHost({ updateCheck: { available: true, enabled: false } }, async (host) => {
+      await openSettingsPanel(host);
+      assert.equal(await host.page.isVisible("#settingsUpdates"), true);
+      assert.equal(await host.page.isChecked("#settingsUpdateCheck"), false, "off unless the user turns it on");
+      await host.send({ type: "update", version: "0.10.0" });
+      assert.equal(await host.page.isHidden("#updateBar"), true, "no notice while the check is off");
+      const label = await host.page.evaluate(() => {
+        const input = document.getElementById("settingsUpdateCheck");
+        return { name: input.closest("label").textContent.trim(), note: document.getElementById(input.getAttribute("aria-describedby")).textContent };
+      });
+      assert.equal(label.name, "Check for a new version once a day");
+      assert.equal(label.note, "LeanDoc asks GitHub (api.github.com) for the number of its latest release. "
+        + "GitHub sees your IP address. Off unless you turn it on.", "the note names what GitHub sees");
+      const on = host.waitFor((message) => message.type === "setUpdateCheck");
+      await host.page.check("#settingsUpdateCheck");
+      assert.deepEqual(await on, { type: "setUpdateCheck", enabled: true });
+      const off = host.waitFor((message) => message.type === "setUpdateCheck" && message.enabled === false);
+      await host.page.uncheck("#settingsUpdateCheck");
+      assert.deepEqual(await off, { type: "setUpdateCheck", enabled: false });
+    });
+  });
+
+  test("a newer version shows a quiet notice whose button asks the host for the release page", async () => {
+    await withHost({ updateCheck: { available: true, enabled: true } }, async (host) => {
+      await openFixture(host, "headings.docx");
+      const focused = await host.page.evaluate(() => document.activeElement.id);
+      await host.send({ type: "update", version: "0.10.0", url: "https://evil.invalid/" });
+      await host.page.waitForSelector("#updateBar:not([hidden])");
+      assert.equal(await host.page.textContent("#updateText"), "Version 0.10.0 is available.");
+      assert.equal(await host.page.isVisible("#updateOpen"), true);
+      assert.equal(await host.page.isHidden("#updateCommand"), true);
+      assert.equal(await host.page.evaluate(() => document.activeElement.id), focused, "the notice takes no focus");
+      // announce() writes the live region on a 30 ms timer, so wait for it.
+      await host.page.waitForFunction(() =>
+        document.getElementById("liveStatus").textContent === "Version 0.10.0 is available.");
+      const opened = host.waitFor((message) => message.type === "openRelease");
+      await host.page.click("#updateOpen");
+      assert.deepEqual(await opened, { type: "openRelease", version: "0.10.0" }, "the page names a version, never a URL");
+      const dismissed = host.waitFor((message) => message.type === "dismissUpdate");
+      await host.page.click("#updateDismiss");
+      assert.deepEqual(await dismissed, { type: "dismissUpdate", version: "0.10.0" });
+      assert.equal(await host.page.isHidden("#updateBar"), true, "dismissed");
+      for (const version of ["0.10", "v0.10.0", "0.10.0-beta", "1.2.3.4", ""]) {
+        await host.send({ type: "update", version });
+      }
+      assert.equal(await host.page.isHidden("#updateBar"), true, "a version that is not X.Y.Z shows nothing");
+    });
+  });
+
+  test("turning the check off hides its notice, and a late answer shows nothing", async () => {
+    await withHost({ updateCheck: { available: true, enabled: true } }, async (host) => {
+      await host.send({ type: "update", version: "0.10.0" });
+      await host.page.waitForSelector("#updateBar:not([hidden])");
+      await openSettingsPanel(host);
+      const off = host.waitFor((message) => message.type === "setUpdateCheck" && message.enabled === false);
+      await host.page.uncheck("#settingsUpdateCheck");
+      await off;
+      assert.equal(await host.page.isHidden("#updateBar"), true, "the notice goes with the check");
+      await host.send({ type: "update", version: "0.10.1" });
+      assert.equal(await host.page.isHidden("#updateBar"), true, "an answer after the check was turned off shows nothing");
+      await host.page.check("#settingsUpdateCheck");
+      assert.equal(await host.page.isHidden("#updateBar"), true, "turning it on again does not bring back an old answer");
+    });
+  });
+
+  test("a package manager install shows its upgrade command instead of the button", async () => {
+    await withHost({ updateCheck: { available: true, enabled: true }, language: "ja", systemLanguage: "en-US" }, async (host) => {
+      await host.send({ type: "update", version: "0.10.0", command: "winget upgrade abooodbah.LeanDoc" });
+      await host.page.waitForSelector("#updateBar:not([hidden])");
+      assert.equal(await host.page.isHidden("#updateOpen"), true, "no button");
+      assert.equal(await host.page.textContent("#updateCommandText"), "winget upgrade abooodbah.LeanDoc");
+      assert.equal(await host.page.textContent("#updateCommandNote"),
+        "パッケージ マネージャーにはまだ新しいバージョンがない場合があります。",
+        "the line stays true however long the package manager lags behind GitHub");
+      assert.equal(await host.page.textContent("#updateText"), "バージョン 0.10.0 が公開されています。");
+      const names = await host.page.evaluate(() => ({
+        bar: document.getElementById("updateBar").getAttribute("aria-label"),
+        dismiss: document.getElementById("updateDismiss").getAttribute("aria-label")
+      }));
+      assert.deepEqual(names, { bar: "新しいバージョン", dismiss: "閉じる" });
+      await host.page.evaluate(() => document.querySelector('input[name="settings-language"][value="zh-CN"]').click());
+      assert.equal(await host.page.textContent("#updateText"), "版本 0.10.0 已发布。", "the notice follows the language");
+    });
+  });
+
+  test("the notice and the setting pass axe in every theme", async () => {
+    const axeSource = readFileSync(path.join(repositoryRoot, "node_modules", "axe-core", "axe.min.js"), "utf8");
+    const themes = [["system", "light"], ["system", "dark"], ["light", "light"], ["dark", "dark"], ["dim", "dark"], ["dusk", "dark"]];
+    for (const [theme, colorScheme] of themes) {
+      await withHost({ theme, colorScheme, updateCheck: { available: true, enabled: true } }, async (host) => {
+        await host.send({ type: "update", version: "0.10.0" });
+        await openSettingsPanel(host);
+        await host.page.evaluate(axeSource);
+        const violations = await host.page.evaluate(async () => {
+          const result = await window.axe.run(["#updateBar", "#settingsUpdates", "#settingsVersion"],
+            { resultTypes: ["violations"] });
+          return result.violations.map((violation) => `${violation.id}: ${violation.nodes.length}`);
+        });
+        assert.deepEqual(violations, [], `${theme} on a ${colorScheme} platform`);
+      });
+    }
+  });
+});
+
 describe("toolbar and tabs (LeanMark's layout)", () => {
   // LeanMark 0.6.0's toolbar and tab strip (assets/reader.css in the
   // leanmark repository): 56 px bar with 20 px sides, 40 px controls with

@@ -8,7 +8,8 @@
 #include "linux/TestHooks.h"
 #include "windows/ContextMenu.h"
 #include "windows/EditorChoice.h"
-#include "windows/HostJson.h"
+#include "core/HostJson.h"
+#include "core/UpdateCheck.h"
 #include "windows/TestHooks.h"
 
 #include <cstdlib>
@@ -433,7 +434,224 @@ void TestInterfaceLanguages() {
           "the dialog title is translated");
 }
 
+void TestUpdateCheck() {
+    namespace up = leandoc::update;
+    const auto version = [](const char* text) { return up::ParseVersion(text); };
+    const auto same = [](const std::optional<up::Version>& value, unsigned major, unsigned minor,
+                         unsigned patch) {
+        return value && value->major == major && value->minor == minor && value->patch == patch;
+    };
+    Check(same(version("0.9.0"), 0, 9, 0), "a plain version parses");
+    Check(same(version("v0.10.2"), 0, 10, 2), "a tag with a v parses");
+    Check(same(version("12345.0.99999"), 12345, 0, 99999), "five digits per part");
+    for (const char* bad : {"", "v", "0.9", "0.9.0.1", "0.9.0-beta.1", "0.09.0", "123456.0.0",
+                            " 0.9.0", "0.9.0 ", "0..9", "0.9.x", "vv0.9.0", "+0.9.0", "0.9.0\n"}) {
+        Check(!version(bad), "not a version: a pre-release, a leading zero, or junk");
+    }
+    const up::Version current{0, 9, 0};
+    Check(up::IsNewer({0, 10, 0}, current), "0.10.0 is newer than 0.9.0 (numbers, not text)");
+    Check(up::IsNewer({1, 0, 0}, {0, 99, 99}), "a major version wins");
+    Check(up::IsNewer({0, 9, 1}, current), "a patch is newer");
+    Check(!up::IsNewer({0, 9, 0}, current), "the same version is not newer");
+    Check(!up::IsNewer({0, 8, 12}, current), "an older version is not newer");
+    Check(up::ReleaseUrl({0, 10, 2}) == "https://github.com/abooodbah/leandoc/releases/tag/v0.10.2",
+          "the release page is built from the numbers");
+
+    const auto release = [](const std::string& tag, const char* draft, const char* prerelease) {
+        return "{\"url\":\"https://evil.invalid/\",\"html_url\":\"https://evil.invalid/x\","
+               "\"tag_name\":\"" + tag + "\",\"draft\":" + draft + ",\"prerelease\":" +
+               prerelease + ",\"assets\":[{\"name\":\"a.zip\",\"size\":3}],\"body\":\"Notes\"}";
+    };
+    Check(same(up::NewerRelease(release("v0.10.0", "false", "false"), current), 0, 10, 0),
+          "a newer release is found");
+    Check(!up::NewerRelease(release("v0.9.0", "false", "false"), current), "the same release is not");
+    Check(!up::NewerRelease(release("v0.8.0", "false", "false"), current), "an older release is not");
+    Check(!up::NewerRelease(release("v0.10.0", "true", "false"), current), "a draft is ignored");
+    Check(!up::NewerRelease(release("v0.10.0", "false", "true"), current), "a pre-release is ignored");
+    Check(!up::NewerRelease(release("v0.10.0-rc.1", "false", "false"), current),
+          "a pre-release tag is ignored");
+    Check(!up::NewerRelease(release("https://evil.invalid/v9.0.0", "false", "false"), current),
+          "a tag that is not a version is ignored");
+    Check(!up::NewerRelease("{\"tag_name\":\"v2.3.0\"}", current),
+          "an answer without draft and prerelease is ignored");
+    for (const char* bad : {"", "null", "[]", "{", "<html>rate limited</html>",
+                            "{\"message\":\"API rate limit exceeded\"}",
+                            "{\"tag_name\":1,\"draft\":false,\"prerelease\":false}"}) {
+        Check(!up::NewerRelease(bad, current), "bad JSON or an error answer shows nothing");
+    }
+    Check(!up::NewerRelease(std::string(up::kMaximumResponseBytes + 1, ' '), current),
+          "an answer over the size limit is not read");
+
+    // At most one request a day, with the clock injected.
+    const std::int64_t day = up::kIntervalSeconds;
+    const std::int64_t start = 1764547200;  // 2025-12-01 00:00 UTC
+    Check(up::CheckIsDue(start, 0), "never checked: due");
+    Check(!up::CheckIsDue(start + 1, start), "a second later: not due");
+    Check(!up::CheckIsDue(start + day - 1, start), "a second short of a day: not due");
+    Check(up::CheckIsDue(start + day, start), "a day later: due");
+    Check(!up::CheckIsDue(start - 60, start), "a clock set back a minute: not due");
+    Check(up::CheckIsDue(start - day, start), "a clock set back a day: due again");
+    int requests = 0;
+    std::int64_t last = 0;
+    for (std::int64_t now = start; now < start + 3 * day; now += 3600) {
+        if (up::CheckIsDue(now, last)) {
+            ++requests;
+            last = now;
+        }
+    }
+    Check(requests == 3, "hourly launches over three days make three requests");
+
+    // Test mode: a smoke test or any test hook. The update values never come
+    // from or go to the user's settings then, and a check runs only against a
+    // test address, never in a smoke test.
+    using up::UpdateValues;
+    const auto rules = [](bool smoke, bool hook, bool address, bool store) {
+        return up::RulesForLaunch(smoke, hook, address, store);
+    };
+    Check(rules(false, false, false, false).mayCheck &&
+              rules(false, false, false, false).values == UpdateValues::UserSettings,
+          "a normal launch may check and uses the user's settings");
+    Check(!rules(true, false, false, false).mayCheck, "a smoke test never checks");
+    Check(!rules(true, true, true, true).mayCheck, "a smoke test never checks, even with a test address");
+    Check(rules(true, false, false, false).values == UpdateValues::Memory,
+          "a smoke test never uses the user's settings");
+    Check(!rules(false, true, false, false).mayCheck, "a test hook without a test address does not check");
+    Check(rules(false, true, false, false).values == UpdateValues::Memory,
+          "a test hook keeps the update values in memory");
+    Check(!rules(false, true, false, true).mayCheck &&
+              rules(false, true, false, true).values == UpdateValues::TestStore,
+          "a test store alone does not check, and holds the values");
+    Check(rules(false, true, true, false).mayCheck &&
+              rules(false, true, true, false).values == UpdateValues::Memory,
+          "a test address checks, with the values in memory");
+    Check(rules(false, true, true, true).mayCheck &&
+              rules(false, true, true, true).values == UpdateValues::TestStore,
+          "a test address with a test store");
+    Check(rules(false, false, true, false).values != UpdateValues::UserSettings &&
+              rules(false, false, false, true).values != UpdateValues::UserSettings,
+          "the update check's own hooks are test mode too");
+
+    // Every argument that names a test hook puts a launch in test mode, even
+    // with a value the host cannot read.
+    for (const char* hook : {"--smoke-test", "--trace-timing", "--trace-timing=1", "--exit-after-render",
+                             "--exit-after-render=3s", "--exit-after-render=500", "--test-script",
+                             "--update-check-url=x", "--update-check-store=a b", "--update-check-whatever"}) {
+        Check(up::IsTestHookArgument(hook), "a test hook argument, read or not, is test mode");
+    }
+    for (const char* other : {"--", "-psn_0_42", "report.docx", "--smoke", "--other", "-NSDocumentRevisionsDebugMode"}) {
+        Check(!up::IsTestHookArgument(other), "other arguments are not test hooks");
+    }
+
+    // --update-check-store: a name on Windows and macOS, an absolute path on Linux.
+    using up::TestStoreKind;
+    Check(up::ParseTestStoreFlag("--update-check-store=s02.run_1-A", TestStoreKind::Name) ==
+              std::optional<std::string>("s02.run_1-A"),
+          "a test store name");
+    Check(up::ParseTestStoreFlag("--update-check-store=" + std::string(64, 'a'), TestStoreKind::Name).has_value() &&
+              !up::ParseTestStoreFlag("--update-check-store=" + std::string(65, 'a'), TestStoreKind::Name),
+          "a test store name has 1 to 64 characters");
+    for (const char* bad : {"--update-check-store=", "--update-check-store=a\\b", "--update-check-store=a/b",
+                            "--update-check-store=a b", "--update-check-store=..", "--update-check-store=\xc3\xa9"}) {
+        Check(!up::ParseTestStoreFlag(bad, TestStoreKind::Name), "a test store name with other characters is refused");
+    }
+    Check(!up::ParseTestStoreFlag("--update-check-store=io.github.abooodbah.LeanDoc", TestStoreKind::Name,
+                                  "io.github.abooodbah.leandoc"),
+          "the app's own defaults are never a test store");
+    Check(up::ParseTestStoreFlag("--update-check-store=/tmp/x/store.ini", TestStoreKind::Path) ==
+              std::optional<std::string>("/tmp/x/store.ini"),
+          "a test store path");
+    Check(!up::ParseTestStoreFlag("--update-check-store=store.ini", TestStoreKind::Path) &&
+              !up::ParseTestStoreFlag("--update-check-store=", TestStoreKind::Path),
+          "a test store path must be absolute");
+
+    // The notice: only while the check is on, for a found version that is
+    // not dismissed.
+    Check(up::ShowsNotice(true, up::Version{0, 10, 0}, ""), "a found version shows while the check is on");
+    Check(!up::ShowsNotice(false, up::Version{0, 10, 0}, ""), "nothing shows once the check is off");
+    Check(!up::ShowsNotice(true, std::nullopt, ""), "nothing found, nothing shown");
+    Check(!up::ShowsNotice(true, up::Version{0, 10, 0}, "0.10.0"), "a dismissed version is not shown");
+
+    // Where the Windows copy came from.
+    using up::InstallSource;
+    up::WindowsInstall install;
+    install.executable = "C:\\Users\\Ana\\AppData\\Local\\Programs\\LeanDoc\\LeanDoc.exe";
+    Check(up::ClassifyWindowsInstall(install) == InstallSource::Unknown, "install.ps1 is not a package manager");
+    install.packaged = true;
+    Check(up::ClassifyWindowsInstall(install) == InstallSource::Store, "a package identity is the Store");
+    Check(!up::CheckAvailable(InstallSource::Store), "the Store install has no update check");
+    Check(up::CheckAvailable(InstallSource::Unknown) && up::CheckAvailable(InstallSource::Winget),
+          "every other install has one");
+    Check(up::IsPackagedResult(0) && up::IsPackagedResult(122), "a package full name means packaged");
+    Check(!up::IsPackagedResult(15700) && !up::IsPackagedResult(87),
+          "APPMODEL_ERROR_NO_PACKAGE, or an error, means unpackaged");
+    install.packaged = false;
+    install.executable = "C:\\Users\\Ana\\AppData\\Local\\Microsoft\\WinGet\\Packages\\"
+                         "abooodbah.LeanDoc_Microsoft.Winget.Source_8wekyb3d8bbwe\\LeanDoc\\LeanDoc.exe";
+    Check(up::ClassifyWindowsInstall(install) == InstallSource::Unknown,
+          "winget's folder is told only from %LOCALAPPDATA% or %ProgramFiles%");
+    install.localAppData = "C:\\Users\\Ana\\AppData\\Local";
+    Check(up::ClassifyWindowsInstall(install) == InstallSource::Winget, "winget's per-user package folder");
+    install.executable = "C:\\Program Files\\WinGet\\Packages\\abooodbah.LeanDoc_Microsoft.Winget.Source_8wekyb3d8bbwe\\LeanDoc.exe";
+    Check(up::ClassifyWindowsInstall(install) == InstallSource::Unknown, "the machine folder needs %ProgramFiles%");
+    install.programFiles = "C:\\Program Files\\";
+    Check(up::ClassifyWindowsInstall(install) == InstallSource::Winget, "winget's machine-wide package folder");
+    install.executable = "D:\\stuff\\WinGet\\Packages\\abooodbah.LeanDoc_mine\\LeanDoc.exe";
+    Check(up::ClassifyWindowsInstall(install) == InstallSource::Unknown,
+          "a hand-unzipped copy in a folder that looks like winget's is not winget");
+    install.executable = "C:\\Users\\Ana\\AppData\\Local\\Microsoft\\WinGet\\Packages\\"
+                         "abooodbah.LeanDocExtra_x\\LeanDoc.exe";
+    Check(up::ClassifyWindowsInstall(install) == InstallSource::Unknown, "another package's folder is not ours");
+    install = {};
+    Check(std::string(up::UpgradeCommand(InstallSource::Winget)) == "winget upgrade abooodbah.LeanDoc",
+          "winget's command");
+    install.executable = "C:/ProgramData/chocolatey/lib/leandoc/tools/LeanDoc/LeanDoc.exe";
+    install.chocolateyRoot = "C:\\ProgramData\\chocolatey";
+    Check(up::ClassifyWindowsInstall(install) == InstallSource::Unknown,
+          "Chocolatey's folder without its package file is not certain");
+    install.chocolateyPackageFile = true;
+    Check(up::ClassifyWindowsInstall(install) == InstallSource::Chocolatey, "Chocolatey's lib folder");
+    Check(std::string(up::UpgradeCommand(InstallSource::Chocolatey)) == "choco upgrade leandoc -y",
+          "Chocolatey's command");
+    install = {};
+    install.executable = "C:\\Users\\Ana\\scoop\\apps\\leandoc\\0.4.1\\LeanDoc.exe";
+    install.scoopRoot = "C:\\Users\\Ana\\scoop\\";
+    Check(up::ClassifyWindowsInstall(install) == InstallSource::Unknown,
+          "Scoop's folder without its manifest is not certain");
+    install.scoopManifestFile = true;
+    Check(up::ClassifyWindowsInstall(install) == InstallSource::Scoop, "Scoop's apps folder");
+    install.executable = "D:\\Tools\\scoop\\apps\\leandoc\\current\\LeanDoc.exe";
+    Check(up::ClassifyWindowsInstall(install) == InstallSource::Unknown, "another Scoop root is not ours");
+    install.scoopGlobalRoot = "D:\\Tools\\scoop";
+    Check(up::ClassifyWindowsInstall(install) == InstallSource::ScoopGlobal, "Scoop's global root");
+    Check(std::string(up::UpgradeCommand(InstallSource::Scoop)) == "scoop update leandoc", "Scoop's command");
+    Check(std::string(up::UpgradeCommand(InstallSource::ScoopGlobal)) == "scoop update leandoc --global",
+          "a global Scoop install updates with --global");
+    Check(std::string(up::UpgradeCommand(InstallSource::Unknown)).empty(), "no command when unsure");
+    Check(up::UpdateMessageJson({0, 10, 0}, InstallSource::Unknown) ==
+              "{\"type\":\"update\",\"version\":\"0.10.0\"}",
+          "the update message without a command");
+    Check(up::UpdateMessageJson({0, 10, 0}, InstallSource::Scoop) ==
+              "{\"type\":\"update\",\"version\":\"0.10.0\",\"command\":\"scoop update leandoc\"}",
+          "the update message with a command");
+
+    // Test hooks: only a local address, and a clock in whole seconds.
+    const auto endpoint = up::ParseTestUrlFlag("--update-check-url=http://127.0.0.1:8123/latest");
+    Check(endpoint && endpoint->port == 8123 && endpoint->path == "/latest", "a local test address");
+    for (const char* bad : {"--update-check-url=https://api.github.com/x", "--update-check-url=http://127.0.0.1/x",
+                            "--update-check-url=http://127.0.0.1:0/x", "--update-check-url=http://127.0.0.1:70000/x",
+                            "--update-check-url=http://127.0.0.1:80", "--update-check-url=http://localhost:80/x",
+                            "--update-check-url=http://127.0.0.1:80/a b", "--update-check-url=http://127.0.0.10:80/x"}) {
+        Check(!up::ParseTestUrlFlag(bad), "a test address other than 127.0.0.1 is refused");
+    }
+    Check(up::ParseTestNowFlag("--update-check-now=1764547200") == std::optional<std::int64_t>(1764547200),
+          "an injected clock");
+    Check(!up::ParseTestNowFlag("--update-check-now=") && !up::ParseTestNowFlag("--update-check-now=-1") &&
+              !up::ParseTestNowFlag("--update-check-now=1e9"),
+          "a clock that is not whole seconds is refused");
+}
+
 int main() {
+    TestUpdateCheck();
     TestReaderSettings();
     TestInterfaceLanguages();
     TestHooks();

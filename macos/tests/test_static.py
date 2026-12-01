@@ -136,6 +136,12 @@ def main() -> int:
         "--exit-after-render=",
         "LDParseExitAfterRender",
         "LeanDoc macOS smoke: %s: %s",
+        # The optional update check (docs/update-check.md): after the first
+        # page, a fixed Accept-Language, stored preferences only.
+        "if (!_updateRules.mayCheck || !_updateEnabled || !_firstPageShown || _updateStarted) {",
+        'forHTTPHeaderField:@"Accept-Language"',
+        "CFPreferencesCopyAppValue",
+        "completionHandler(nil);",
     ], "application delegate")
     main_source = (sources / "main.mm").read_text("utf-8")
     contains_all(main_source, ["--trace-timing", "LDTraceTiming(@\"process-start\""], "main")

@@ -117,11 +117,12 @@ and `tests/owner/Compare-WithWord.ps1` produces the only published figures.
 | ID | Check | Pass rule |
 | --- | --- | --- |
 | S-01 | Every security fixture through the real Linux host with `strace -f -e trace=connect,sendto` | no connection attempt to any address other than local IPC |
-| S-02 | Same on the Windows runner with a TCP and UDP endpoint observation in the style of LeanRows' `Observe-LeanRowsNetwork.ps1` | no connection from LeanDoc's own process; runtime connections recorded and attributed |
+| S-02 | Same on the Windows runner with a TCP and UDP endpoint observation in the style of LeanRows' `Observe-LeanRowsNetwork.ps1`, with the update check off; then the update check on against a fake server on 127.0.0.1 with the clock injected (launches at the start, an hour later, and a day later) | with the check off, no connection from LeanDoc's own process; with it on, one request at the first launch, none an hour later, one a day later, only to the fake server, with the fixed User-Agent and no cookie; runtime connections recorded and attributed |
 | S-03 | Full core suite and corpus under ASan and UBSan | zero findings |
 | S-04 | Fuzz smoke of the core with fixtures as seeds for 30 minutes | zero crashes; duration and executions recorded |
 | S-05 | Corpus render: every fetched POI and LibreOffice `.docx` through the real reader in headless Chromium and a sample of 50 through the Linux host | no crash, no hang over 10 s, no uncaught script error; `renderFailed` cases listed |
 | S-06 | Source file unchanged | hash of every opened file identical before and after |
+| S-07 | The update check on the real Linux host against a fake server (`tests/hosts/linux_update_check.py`, CTest `leandoc-linux-update-check`) | off by default with no request; one request a day after the first page; nothing shown for an older or equal version, a draft, a pre-release, bad JSON, 403, 429, or no server |
 
 ## 6. Install and package lifecycle
 

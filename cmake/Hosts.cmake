@@ -119,7 +119,10 @@ if(WIN32)
   target_link_libraries(LeanDoc PRIVATE
     leandoc_core
     "${LEANDOC_WEBVIEW2_NATIVE}/WebView2Loader.dll.lib"
-    user32 gdi32 shell32 ole32 shlwapi dwmapi advapi32)
+    user32 gdi32 shell32 ole32 shlwapi dwmapi advapi32 winhttp delayimp)
+  # WinHTTP serves only the optional update check: loaded on its first call,
+  # so a launch that does not check never loads winhttp.dll.
+  target_link_options(LeanDoc PRIVATE "/DELAYLOAD:winhttp.dll")
   # The loader DLL ships beside LeanDoc.exe, as in LeanMark, and the staged
   # reader assets sit in assets/ so the build tree runs as it is.
   add_custom_command(TARGET LeanDoc POST_BUILD
@@ -159,6 +162,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   pkg_check_modules(GTK4 REQUIRED IMPORTED_TARGET "gtk4>=4.10")
   pkg_check_modules(WEBKITGTK REQUIRED IMPORTED_TARGET "webkitgtk-6.0>=2.44")
   pkg_check_modules(GIOUNIX REQUIRED IMPORTED_TARGET "gio-unix-2.0")
+  # The update check's HTTP client: libsoup, which WebKitGTK already loads.
+  pkg_check_modules(SOUP REQUIRED IMPORTED_TARGET "libsoup-3.0")
 
   add_executable(leandoc
     "${LEANDOC_ROOT}/src/linux/main.cpp"
@@ -172,7 +177,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     "LEANDOC_INSTALL_ASSETS_DIR=\"${CMAKE_INSTALL_FULL_DATADIR}/leandoc/assets\""
     "LEANDOC_VERSION=\"${PROJECT_VERSION}\"")
   target_link_libraries(leandoc PRIVATE
-    leandoc_core PkgConfig::GTK4 PkgConfig::WEBKITGTK PkgConfig::GIOUNIX)
+    leandoc_core PkgConfig::GTK4 PkgConfig::WEBKITGTK PkgConfig::GIOUNIX PkgConfig::SOUP)
 
   configure_file(
     "${LEANDOC_ROOT}/packaging/linux/io.github.abooodbah.leandoc.metainfo.xml.in"
@@ -256,11 +261,18 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
           COMMAND "${LEANDOC_XVFB_RUN_EXECUTABLE}" -a -s "-screen 0 1600x1200x24"
                   "${LEANDOC_PYTHON_EXECUTABLE}"
                   "${LEANDOC_ROOT}/tests/hosts/linux_regressions.py" "$<TARGET_FILE_DIR:leandoc>")
-        set_tests_properties(leandoc-linux-regressions PROPERTIES
+        # The optional update check against a fake server on 127.0.0.1,
+        # with the clock injected (docs/update-check.md). Never contacts GitHub.
+        add_test(
+          NAME leandoc-linux-update-check
+          COMMAND "${LEANDOC_XVFB_RUN_EXECUTABLE}" -a
+                  "${LEANDOC_PYTHON_EXECUTABLE}"
+                  "${LEANDOC_ROOT}/tests/hosts/linux_update_check.py" "$<TARGET_FILE_DIR:leandoc>")
+        set_tests_properties(leandoc-linux-regressions leandoc-linux-update-check PROPERTIES
           ENVIRONMENT "WEBKIT_DISABLE_COMPOSITING_MODE=1;GTK_A11Y=none"
           TIMEOUT 300)
       else()
-        message(STATUS "python3 or xdotool is missing; leandoc-linux-regressions is not added.")
+        message(STATUS "python3 or xdotool is missing; leandoc-linux-regressions and leandoc-linux-update-check are not added.")
       endif()
     endif()
   endif()

@@ -350,7 +350,15 @@ static BOOL LDIsAllowedMenuItem(NSMenuItem *item) {
         @"tabs" : @NO,
         @"language" : @(leandoc::settings::LanguageName(LDLanguageSetting())),
         @"systemLanguage" : LDSystemLanguage(),
+        @"updateCheck" : @{@"available" : @YES, @"enabled" : @(Delegate().updateCheckEnabled)},
     }];
+}
+
+- (void)sendUpdate {
+    NSString *version = [Delegate() pendingUpdateVersion];
+    if (_readerReady && version != nil) {
+        [self deliver:@{@"type" : @"update", @"version" : version}];
+    }
 }
 
 - (void)sendTheme {
@@ -385,6 +393,10 @@ static BOOL LDIsAllowedMenuItem(NSMenuItem *item) {
         payload = stopped;
     }
     [self deliver:payload];
+    // The empty page is the first page a launch without a document shows.
+    if ([payload[@"type"] isEqualToString:@"empty"]) {
+        [Delegate() pageShown];
+    }
     if (_smokeCompletion != nil && ![payload[@"type"] isEqualToString:@"document"]) {
         [self finishSmoke:NO detail:@"the smoke fixture did not produce a renderable package"];
     }
@@ -428,6 +440,7 @@ static BOOL LDIsAllowedMenuItem(NSMenuItem *item) {
         _readerReady = YES;
         [self sendHost];
         [self sendTheme];
+        [self sendUpdate];
         [self sendCurrentDocument];
         return;
     }
@@ -496,6 +509,21 @@ static BOOL LDIsAllowedMenuItem(NSMenuItem *item) {
         if ([view isEqualToString:@"page"] || [view isEqualToString:@"reading"]) {
             [NSUserDefaults.standardUserDefaults setObject:view forKey:LDViewKey];
         }
+    } else if ([type isEqualToString:@"setUpdateCheck"]) {
+        id enabled = body[@"enabled"];
+        if (enabled == (__bridge id)kCFBooleanTrue || enabled == (__bridge id)kCFBooleanFalse) {
+            [Delegate() setUpdateCheckEnabled:[enabled boolValue]];
+        }
+    } else if ([type isEqualToString:@"openRelease"]) {
+        NSString *version = StringValue(body, @"version");
+        if (version != nil) {
+            [Delegate() openReleaseForVersion:version];
+        }
+    } else if ([type isEqualToString:@"dismissUpdate"]) {
+        NSString *version = StringValue(body, @"version");
+        if (version != nil) {
+            [Delegate() dismissUpdateVersion:version];
+        }
     } else if ([type isEqualToString:@"reload"]) {
         // A reload asks for the document again, even after the renderer
         // stopped on it.
@@ -530,6 +558,7 @@ static BOOL LDIsAllowedMenuItem(NSMenuItem *item) {
                                                  generation, pages ?: @0, milliseconds ?: @0]);
     }
     [Delegate() documentDidRender];
+    [Delegate() pageShown];
     if (_smokeCompletion != nil && !_smokeRendered) {
         _smokeRendered = YES;
         _smokeRenderMs = milliseconds.unsignedIntegerValue;

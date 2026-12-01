@@ -40,12 +40,15 @@ wait_for_recent() {
   return 1
 }
 
-"$binary" "$first" &
+# A test store keeps both launches away from any update check
+# (docs/update-check.md); it changes nothing else here.
+store="--update-check-store=$config/updates.ini"
+"$binary" "$store" "$first" &
 primary=$!
 wait_for_recent "$first"
 
 start=$(date +%s)
-timeout 15 "$binary" "$second"
+timeout 15 "$binary" "$store" "$second"
 elapsed=$(( $(date +%s) - start ))
 if (( elapsed > 10 )); then
   echo "The second launch took ${elapsed}s to hand over its file." >&2

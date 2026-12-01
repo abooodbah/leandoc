@@ -9,7 +9,9 @@
 #include "resource.h"
 
 #include <WebView2EnvironmentOptions.h>
+#include <appmodel.h>
 #include <dwmapi.h>
+#include <winhttp.h>
 #include <shellapi.h>
 #include <shlobj.h>
 #include <shlwapi.h>
@@ -17,9 +19,12 @@
 
 #include <algorithm>
 #include <climits>
+#include <ctime>
 #include <cwctype>
 #include <filesystem>
 #include <iterator>
+#include <memory>
+#include <thread>
 #include <utility>
 
 using Microsoft::WRL::Callback;
@@ -47,6 +52,9 @@ constexpr char kAppOriginUtf8[] = "https://app.leandoc.invalid/";
 constexpr char kPackagePrefix[] = "https://app.leandoc.invalid/pkg/";
 constexpr ULONGLONG kMaximumAssetBytes = 64ull * 1024ull * 1024ull;
 constexpr wchar_t kSettingsKey[] = L"Software\\LeanDoc";
+// The update check's test stores (--update-check-store), apart from the
+// user's settings.
+constexpr wchar_t kUpdateTestStoreRoot[] = L"Software\\LeanDoc-tests";
 constexpr wchar_t kDocxContentType[] =
     L"application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
@@ -227,7 +235,16 @@ void WriteStandardError(const std::string& line) {
 LeanDocApp::LeanDocApp(LaunchOptions options)
     : pendingPaths_(std::move(options.paths)),
       smokeTest_(options.smokeTest),
-      exitAfterRenderMs_(options.exitAfterRenderMs) {
+      exitAfterRenderMs_(options.exitAfterRenderMs),
+      updateEndpoint_(options.updateEndpoint),
+      updateNow_(options.updateNow) {
+    // Test mode: a smoke test or any test hook (core/UpdateCheck.h).
+    const bool testHook = TimingEnabled() || exitAfterRenderMs_.has_value() || options.testHook;
+    updateRules_ = update::RulesForLaunch(smokeTest_, testHook, updateEndpoint_.has_value(),
+                                          options.updateStore.has_value());
+    if (options.updateStore) {
+        updateStoreKey_ = std::wstring(kUpdateTestStoreRoot) + L"\\" + Utf8ToWide(*options.updateStore);
+    }
     const std::wstring overrideAssets = EnvironmentValue(L"LEANDOC_ASSETS_DIR");
     assetDirectory_ = overrideAssets.empty()
                           ? (std::filesystem::path(ExecutableDirectory()) / L"assets").wstring()
@@ -236,6 +253,7 @@ LeanDocApp::LeanDocApp(LaunchOptions options)
 
 int LeanDocApp::Run(HINSTANCE instance, int showCommand) {
     instance_ = instance;
+    DetectInstallSource();
     LoadSettings();
 
     const HRESULT comResult =
@@ -382,6 +400,12 @@ LRESULT LeanDocApp::HandleWindowMessage(UINT message, WPARAM wParam, LPARAM lPar
             return 0;
         case kRecreateWebViewMessage:
             RecreateWebView();
+            return 0;
+        case kUpdateCheckMessage:
+            MaybeCheckForUpdate();
+            return 0;
+        case kUpdateFinishedMessage:
+            ReceiveUpdateAnswer();
             return 0;
         case WM_SETTINGCHANGE:
             if (theme_ == ThemeMode::System) {
@@ -1182,7 +1206,14 @@ void LeanDocApp::SendHost() {
     json += settings::LanguageName(language_);
     json += "\",\"systemLanguage\":\"";
     core::AppendJsonString(json, systemLanguage_);
-    json += "\"}";
+    json += "\"";
+    // A Store install has no update check: no setting is offered.
+    if (update::CheckAvailable(installSource_)) {
+        json += ",\"updateCheck\":{\"available\":true,\"enabled\":";
+        json += updateEnabled_ ? "true" : "false";
+        json += "}";
+    }
+    json += "}";
     PostJson(json);
 }
 
@@ -1216,6 +1247,11 @@ void LeanDocApp::SendTabs() {
 }
 
 void LeanDocApp::SendEmpty() {
+    // The empty page is the first page a launch without a document shows.
+    if (readerReady_ && !firstPageShown_) {
+        firstPageShown_ = true;
+        PostMessageW(window_, kUpdateCheckMessage, 0, 0);
+    }
     std::string json = "{\"type\":\"empty\",\"recent\":[";
     for (std::size_t index = 0; index < recent_.size(); ++index) {
         json += index == 0 ? "{\"path\":\"" : ",{\"path\":\"";
@@ -1267,6 +1303,7 @@ void LeanDocApp::HandleWebMessage(ICoreWebView2WebMessageReceivedEventArgs* argu
         SendHost();
         SendTheme();
         SendTabs();
+        SendUpdate();
         ShowActiveTab(false);
         return;
     }
@@ -1339,6 +1376,31 @@ void LeanDocApp::HandleWebMessage(ICoreWebView2WebMessageReceivedEventArgs* argu
         if (const auto id = host_json::GetUnsigned(*message, "id")) {
             CloseTab(*id);
         }
+    } else if (*type == "setUpdateCheck") {
+        const auto found = message->find("enabled");
+        if (update::CheckAvailable(installSource_) && found != message->end() &&
+            found->second.kind == host_json::Value::Kind::Bool) {
+            updateEnabled_ = found->second.boolean;
+            if (!updateEnabled_) {
+                // Turned off: nothing found earlier is kept or shown, and an
+                // answer still on its way is dropped.
+                updateFound_.reset();
+                ++updateGeneration_;
+            }
+            WriteUpdateValue(L"UpdateCheck");
+            // The box shows what was saved: a choice that could not be
+            // written does not stay shown.
+            RefreshUpdateValues();
+            MaybeCheckForUpdate();
+        }
+    } else if (*type == "openRelease") {
+        if (const auto version = host_json::GetString(*message, "version")) {
+            OpenRelease(*version);
+        }
+    } else if (*type == "dismissUpdate") {
+        if (const auto version = host_json::GetString(*message, "version")) {
+            DismissUpdate(*version);
+        }
     } else if (*type == "reload") {
         if (ActiveTab() != nullptr) {
             ShowActiveTab(false);
@@ -1370,6 +1432,8 @@ void LeanDocApp::HandleRendered(const host_json::Object& message, bool failed) {
         }
         firstRenderSeen_ = true;
     }
+    firstPageShown_ = true;
+    MaybeCheckForUpdate();
     if (!smokeTest_) {
         return;
     }
@@ -1503,6 +1567,276 @@ void LeanDocApp::CompleteSmoke(bool success, const std::string& detail) {
     }
 }
 
+// Update check -------------------------------------------------------------
+
+namespace {
+
+bool FileExists(const std::wstring& path) {
+    const DWORD attributes = GetFileAttributesW(path.c_str());
+    return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) == 0;
+}
+
+// One GET with WinHTTP, on a worker thread: a fixed User-Agent and Accept
+// header, no cookies, no redirect followed, no Windows credentials offered,
+// the system's proxy settings (a PAC or WPAD setup may make Windows fetch
+// the proxy script). WinHTTP is delay-loaded (cmake/Hosts.cmake), so
+// winhttp.dll is loaded only when a check runs. Returns the body of a 200
+// answer read before the deadline, or nothing.
+std::optional<std::string> RequestLatestRelease(const std::optional<update::LocalEndpoint>& endpoint) {
+    // winhttp.dll is loaded from System32 only, before the first WinHTTP
+    // call, so a copy beside LeanDoc.exe is never used, and a failure is no
+    // answer rather than the delay-load helper's exception ending the app.
+    if (LoadLibraryExW(L"winhttp.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32) == nullptr) {
+        return std::nullopt;
+    }
+    // The 30 s deadline: WinHTTP's limits are for each step, so name
+    // resolution, connecting, sending and the wait for the response each get
+    // the time left when the request is sent, and the read loop checks the
+    // clock. The thread can therefore outlive the deadline, but no answer
+    // read after it is used.
+    const ULONGLONG deadline = GetTickCount64() + update::kTimeoutSeconds * 1000ULL;
+    const auto timeLeft = [deadline]() {
+        const ULONGLONG now = GetTickCount64();
+        return now >= deadline ? 1 : static_cast<int>(deadline - now);
+    };
+    const bool secure = !endpoint;
+    const std::wstring host = secure ? Utf8ToWide(update::kHost) : L"127.0.0.1";
+    const INTERNET_PORT port =
+        secure ? INTERNET_DEFAULT_HTTPS_PORT : static_cast<INTERNET_PORT>(endpoint->port);
+    const std::wstring path = Utf8ToWide(secure ? std::string(update::kPath) : endpoint->path);
+    const std::wstring userAgent = Utf8ToWide(update::kUserAgent);
+    std::optional<std::string> body;
+    HINTERNET session = WinHttpOpen(userAgent.c_str(), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+                                    WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    HINTERNET connection = nullptr;
+    HINTERNET request = nullptr;
+    if (session != nullptr) {
+        const int timeout = static_cast<int>(update::kTimeoutSeconds) * 1000;
+        WinHttpSetTimeouts(session, timeout, timeout, timeout, timeout);
+        connection = WinHttpConnect(session, host.c_str(), port, 0);
+    }
+    if (connection != nullptr) {
+        request = WinHttpOpenRequest(connection, L"GET", path.c_str(), nullptr, WINHTTP_NO_REFERER,
+                                     WINHTTP_DEFAULT_ACCEPT_TYPES, secure ? WINHTTP_FLAG_SECURE : 0);
+    }
+    if (request != nullptr) {
+        DWORD features = WINHTTP_DISABLE_COOKIES | WINHTTP_DISABLE_REDIRECTS;
+        WinHttpSetOption(request, WINHTTP_OPTION_DISABLE_FEATURE, &features, sizeof(features));
+        // Never offer the user's Windows credentials, to a server or a proxy.
+        DWORD logon = WINHTTP_AUTOLOGON_SECURITY_LEVEL_HIGH;
+        WinHttpSetOption(request, WINHTTP_OPTION_AUTOLOGON_POLICY, &logon, sizeof(logon));
+        const int left = timeLeft();
+        WinHttpSetTimeouts(request, left, left, left, left);
+        DWORD responseTimeout = static_cast<DWORD>(left);
+        WinHttpSetOption(request, WINHTTP_OPTION_RECEIVE_RESPONSE_TIMEOUT, &responseTimeout,
+                         sizeof(responseTimeout));
+        const std::wstring accept = L"Accept: " + Utf8ToWide(update::kAccept) + L"\r\n";
+        DWORD status = 0;
+        DWORD statusBytes = sizeof(status);
+        if (WinHttpSendRequest(request, accept.c_str(), static_cast<DWORD>(-1L),
+                               WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
+            WinHttpReceiveResponse(request, nullptr) &&
+            WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                                WINHTTP_HEADER_NAME_BY_INDEX, &status, &statusBytes,
+                                WINHTTP_NO_HEADER_INDEX) &&
+            status == HTTP_STATUS_OK) {
+            std::string text;
+            bool complete = true;
+            for (;;) {
+                if (GetTickCount64() > deadline) {
+                    complete = false;
+                    break;
+                }
+                DWORD available = 0;
+                if (!WinHttpQueryDataAvailable(request, &available)) {
+                    complete = false;
+                    break;
+                }
+                if (available == 0) {
+                    break;
+                }
+                if (text.size() + available > update::kMaximumResponseBytes) {
+                    complete = false;
+                    break;
+                }
+                const std::size_t offset = text.size();
+                text.resize(offset + available);
+                DWORD read = 0;
+                if (!WinHttpReadData(request, text.data() + offset, available, &read)) {
+                    complete = false;
+                    break;
+                }
+                text.resize(offset + read);
+            }
+            if (complete && GetTickCount64() <= deadline) {
+                body = std::move(text);
+            }
+        }
+    }
+    if (request != nullptr) {
+        WinHttpCloseHandle(request);
+    }
+    if (connection != nullptr) {
+        WinHttpCloseHandle(connection);
+    }
+    if (session != nullptr) {
+        WinHttpCloseHandle(session);
+    }
+    return body;
+}
+
+}  // namespace
+
+// Where this copy came from, as far as can be told for certain: the Store
+// by package identity, winget, Scoop, and Chocolatey by their folders and
+// their own files.
+// At start-up only the package identity is asked: a Store install has no
+// update check. The package manager folders are probed only when a notice is
+// about to be shown (EnsureInstallClassified).
+void LeanDocApp::DetectInstallSource() {
+    UINT32 length = 0;
+    installSource_ = update::IsPackagedResult(GetCurrentPackageFullName(&length, nullptr))
+                         ? update::InstallSource::Store
+                         : update::InstallSource::Unknown;
+    installClassified_ = installSource_ == update::InstallSource::Store;
+}
+
+void LeanDocApp::EnsureInstallClassified() {
+    if (installClassified_) {
+        return;
+    }
+    installClassified_ = true;
+    update::WindowsInstall install;
+    const std::wstring executable = ExecutablePath();
+    install.executable = WideToUtf8(executable);
+    install.localAppData = WideToUtf8(EnvironmentValue(L"LOCALAPPDATA"));
+    install.programFiles = WideToUtf8(EnvironmentValue(L"ProgramFiles"));
+    const std::wstring chocolatey = EnvironmentValue(L"ChocolateyInstall");
+    install.chocolateyRoot = WideToUtf8(chocolatey);
+    install.chocolateyPackageFile =
+        !chocolatey.empty() && FileExists(chocolatey + L"\\lib\\leandoc\\leandoc.nupkg");
+    std::wstring scoop = EnvironmentValue(L"SCOOP");
+    if (scoop.empty() && !EnvironmentValue(L"USERPROFILE").empty()) {
+        scoop = EnvironmentValue(L"USERPROFILE") + L"\\scoop";
+    }
+    std::wstring scoopGlobal = EnvironmentValue(L"SCOOP_GLOBAL");
+    if (scoopGlobal.empty() && !EnvironmentValue(L"ProgramData").empty()) {
+        scoopGlobal = EnvironmentValue(L"ProgramData") + L"\\scoop";
+    }
+    install.scoopRoot = WideToUtf8(scoop);
+    install.scoopGlobalRoot = WideToUtf8(scoopGlobal);
+    install.scoopManifestFile = FileExists(ExecutableDirectory() + L"\\manifest.json");
+    installSource_ = update::ClassifyWindowsInstall(install);
+}
+
+void LeanDocApp::SendUpdate() {
+    if (update::ShowsNotice(updateEnabled_, updateFound_, updateDismissed_)) {
+        EnsureInstallClassified();
+        PostJson(update::UpdateMessageJson(*updateFound_, installSource_));
+    }
+}
+
+// At most one request a day, and only when the user turned the check on,
+// after the first page is shown, never in a smoke test or a Store install,
+// and with another test hook only against a test address.
+// The time is saved before the request starts, so a failed or slow check
+// still counts. The request runs on its own thread; the answer comes back
+// to the window as kUpdateFinishedMessage.
+void LeanDocApp::MaybeCheckForUpdate() {
+    if (!updateRules_.mayCheck || !update::CheckAvailable(installSource_) || !updateEnabled_ ||
+        !firstPageShown_ || updateStarted_ || window_ == nullptr) {
+        return;
+    }
+    // Another process may have checked, or turned the check off, meanwhile.
+    RefreshUpdateValues();
+    if (!updateEnabled_) {
+        return;
+    }
+    const std::int64_t now = updateNow_ ? *updateNow_ : static_cast<std::int64_t>(std::time(nullptr));
+    if (!update::CheckIsDue(now, updateLastCheck_)) {
+        return;
+    }
+    // The time is saved before the request; if it does not stick, there is
+    // no request, or every launch would make one.
+    const std::int64_t previous = updateLastCheck_;
+    updateLastCheck_ = now;
+    if (!WriteUpdateValue(L"UpdateCheckLast")) {
+        updateLastCheck_ = previous;
+        return;
+    }
+    updateStarted_ = true;
+    updateRequestGeneration_ = updateGeneration_;
+    TraceTiming("update-check-started");
+    const HWND window = window_;
+    const std::optional<update::LocalEndpoint> endpoint = updateEndpoint_;
+    const std::shared_ptr<UpdateMailbox> mailbox = updateMailbox_;
+    std::thread([window, endpoint, mailbox]() {
+        std::optional<std::string> body = RequestLatestRelease(endpoint);
+        {
+            const std::lock_guard<std::mutex> lock(mailbox->mutex);
+            mailbox->body = std::move(body);
+            mailbox->ready = true;
+        }
+        PostMessageW(window, kUpdateFinishedMessage, 0, 0);
+    }).detach();
+}
+
+// Only an answer the request's thread left in the mailbox is read; the
+// window message itself carries nothing.
+void LeanDocApp::ReceiveUpdateAnswer() {
+    std::optional<std::string> body;
+    {
+        const std::lock_guard<std::mutex> lock(updateMailbox_->mutex);
+        if (!updateMailbox_->ready) {
+            return;
+        }
+        updateMailbox_->ready = false;
+        body = std::move(updateMailbox_->body);
+        updateMailbox_->body.reset();
+    }
+    FinishUpdateCheck(body ? &*body : nullptr);
+}
+
+// Offline, rate limited, an error status, or JSON that is not a newer
+// release: nothing is shown.
+void LeanDocApp::FinishUpdateCheck(const std::string* body) {
+    const auto current = update::ParseVersion(LEANDOC_VERSION_STRING);
+    const auto found =
+        body != nullptr && current ? update::NewerRelease(*body, *current) : std::nullopt;
+    TraceTiming("update-check-finished",
+                "found=" + (found ? update::VersionString(*found) : std::string("none")));
+    // A check the user turned off while it was in flight keeps nothing, even
+    // if it is on again now.
+    if (!found || !updateEnabled_ || updateRequestGeneration_ != updateGeneration_) {
+        return;
+    }
+    updateFound_ = found;
+    // A version dismissed, or the check turned off, in another process
+    // meanwhile is not shown.
+    RefreshUpdateValues();
+    SendUpdate();
+}
+
+// The release page is built from the version this session found; the page
+// only names it.
+void LeanDocApp::OpenRelease(const std::string& version) {
+    const auto asked = update::ParseVersion(version);
+    if (updateFound_ && asked &&
+        update::VersionString(*asked) == update::VersionString(*updateFound_)) {
+        HandleLink(update::ReleaseUrl(*updateFound_));
+    }
+}
+
+void LeanDocApp::DismissUpdate(const std::string& version) {
+    const auto asked = update::ParseVersion(version);
+    if (updateFound_ && asked &&
+        update::VersionString(*asked) == update::VersionString(*updateFound_)) {
+        updateDismissed_ = update::VersionString(*updateFound_);
+        updateFound_.reset();
+        WriteUpdateValue(L"UpdateDismissed");
+    }
+}
+
 void LeanDocApp::LoadSettings() {
     wchar_t value[16] = {};
     DWORD bytes = sizeof(value);
@@ -1524,6 +1858,11 @@ void LeanDocApp::LoadSettings() {
     if (RegGetValueW(HKEY_CURRENT_USER, kSettingsKey, L"Language", RRF_RT_REG_SZ, nullptr, value,
                      &bytes) == ERROR_SUCCESS) {
         language_ = settings::ParseLanguage(WideToUtf8(value));
+    }
+    if (updateRules_.values == update::UpdateValues::UserSettings) {
+        ReadUpdateValues(kSettingsKey);
+    } else if (updateRules_.values == update::UpdateValues::TestStore) {
+        ReadUpdateValues(updateStoreKey_);
     }
     // The smoke tests stand a choice in with LEANDOC_SMOKE_LANGUAGE; it is
     // never saved (SaveSettings does nothing in smoke mode).
@@ -1585,7 +1924,88 @@ void LeanDocApp::SaveSettings() const {
     multi.push_back(L'\0');
     RegSetValueExW(key, L"Recent", 0, REG_MULTI_SZ, reinterpret_cast<const BYTE*>(multi.data()),
                    static_cast<DWORD>(multi.size() * sizeof(wchar_t)));
+    // The update values are not written here: each is written alone when
+    // it changes (WriteUpdateValue).
     RegCloseKey(key);
+}
+
+// The update check is off unless UpdateCheck is 1.
+void LeanDocApp::ReadUpdateValues(const std::wstring& keyPath) {
+    DWORD enabled = 0;
+    DWORD enabledBytes = sizeof(enabled);
+    updateEnabled_ = RegGetValueW(HKEY_CURRENT_USER, keyPath.c_str(), L"UpdateCheck", RRF_RT_REG_DWORD,
+                                  nullptr, &enabled, &enabledBytes) == ERROR_SUCCESS &&
+                     enabled == 1;
+    ULONGLONG last = 0;
+    DWORD lastBytes = sizeof(last);
+    if (RegGetValueW(HKEY_CURRENT_USER, keyPath.c_str(), L"UpdateCheckLast", RRF_RT_REG_QWORD, nullptr,
+                     &last, &lastBytes) == ERROR_SUCCESS && last <= static_cast<ULONGLONG>(INT64_MAX)) {
+        updateLastCheck_ = static_cast<std::int64_t>(last);
+    }
+    wchar_t value[32] = {};
+    DWORD bytes = sizeof(value);
+    if (RegGetValueW(HKEY_CURRENT_USER, keyPath.c_str(), L"UpdateDismissed", RRF_RT_REG_SZ, nullptr,
+                     value, &bytes) == ERROR_SUCCESS &&
+        update::ParseVersion(WideToUtf8(value))) {
+        updateDismissed_ = WideToUtf8(value);
+    }
+}
+
+// Writes one update value where this launch keeps it. False when it could
+// not be saved (a Store install, which keeps none, counts as not saved).
+bool LeanDocApp::WriteUpdateValue(const wchar_t* name) const {
+    if (updateRules_.values == update::UpdateValues::Memory || smokeTest_) {
+        return true;
+    }
+    if (!update::CheckAvailable(installSource_)) {
+        return false;
+    }
+    const std::wstring keyPath =
+        updateRules_.values == update::UpdateValues::TestStore ? updateStoreKey_ : std::wstring(kSettingsKey);
+    HKEY key = nullptr;
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, keyPath.c_str(), 0, nullptr, 0, KEY_SET_VALUE, nullptr, &key,
+                        nullptr) != ERROR_SUCCESS) {
+        return false;
+    }
+    LSTATUS status = ERROR_INVALID_PARAMETER;
+    const std::wstring value(name);
+    if (value == L"UpdateCheck") {
+        const DWORD enabled = updateEnabled_ ? 1 : 0;
+        status = RegSetValueExW(key, name, 0, REG_DWORD, reinterpret_cast<const BYTE*>(&enabled),
+                                sizeof(enabled));
+    } else if (value == L"UpdateCheckLast") {
+        const ULONGLONG last = static_cast<ULONGLONG>(updateLastCheck_ > 0 ? updateLastCheck_ : 0);
+        status = RegSetValueExW(key, name, 0, REG_QWORD, reinterpret_cast<const BYTE*>(&last), sizeof(last));
+    } else if (value == L"UpdateDismissed") {
+        const std::wstring dismissed = Utf8ToWide(updateDismissed_);
+        status = RegSetValueExW(key, name, 0, REG_SZ, reinterpret_cast<const BYTE*>(dismissed.c_str()),
+                                static_cast<DWORD>((dismissed.size() + 1) * sizeof(wchar_t)));
+    }
+    RegCloseKey(key);
+    return status == ERROR_SUCCESS;
+}
+
+// Reads the saved values again and, when the setting differs from what the
+// page shows, tells the page, so the box always shows what the next launch
+// will do.
+void LeanDocApp::RefreshUpdateValues() {
+    const bool shown = updateEnabled_;
+    ReloadUpdateValues();
+    if (shown && !updateEnabled_) {
+        updateFound_.reset();
+        ++updateGeneration_;
+    }
+    if (shown != updateEnabled_ && readerReady_) {
+        SendHost();
+    }
+}
+
+void LeanDocApp::ReloadUpdateValues() {
+    if (updateRules_.values == update::UpdateValues::UserSettings) {
+        ReadUpdateValues(kSettingsKey);
+    } else if (updateRules_.values == update::UpdateValues::TestStore) {
+        ReadUpdateValues(updateStoreKey_);
+    }
 }
 
 const char* LeanDocApp::InterfaceLanguage() const {

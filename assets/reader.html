@@ -84,6 +84,22 @@
 
       <div id="tabStrip" class="tab-strip" role="tablist" aria-label="Open documents" data-i18n-aria-label="tabs.label" hidden></div>
 
+      <section id="updateBar" class="update-bar" aria-label="New version" data-i18n-aria-label="update.label" hidden>
+        <div class="update-row">
+          <svg class="update-icon" viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M8 3v7M5 7l3 3 3-3M3.5 13h9" />
+          </svg>
+          <p id="updateText" class="update-text"></p>
+          <p id="updateCommand" class="update-command" hidden><span data-i18n="update.commandLabel">To update, run:</span> <code id="updateCommandText"></code> <span id="updateCommandNote" class="update-command-note" data-i18n="update.commandNote">The package manager may not have the new version yet.</span></p>
+          <div class="update-actions">
+            <button id="updateOpen" class="link-button" type="button" data-i18n="update.open">Open the release page</button>
+            <button id="updateDismiss" class="icon-button" type="button" aria-label="Dismiss" title="Dismiss" data-i18n-aria-label="update.dismiss" data-i18n-title="update.dismiss">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
+            </button>
+          </div>
+        </div>
+      </section>
+
       <section id="fidelityBar" class="fidelity" aria-label="Fidelity notes" data-i18n-aria-label="fidelity.label" hidden>
         <div class="fidelity-row">
           <svg class="fidelity-icon" viewBox="0 0 16 16" aria-hidden="true">
@@ -198,8 +214,16 @@
         <label class="settings-choice"><input type="radio" name="settings-language" value="ja" /><span lang="ja">日本語</span></label>
       </fieldset>
 
+      <fieldset id="settingsUpdates" class="settings-group" hidden>
+        <legend data-i18n="settings.updates">Updates</legend>
+        <label class="settings-choice"><input id="settingsUpdateCheck" type="checkbox" aria-describedby="settingsUpdateNote" /><span data-i18n="settings.updateCheck">Check for a new version once a day</span></label>
+        <p id="settingsUpdateNote" class="settings-note" data-i18n="settings.updateNote">LeanDoc asks GitHub (api.github.com) for the number of its latest release. GitHub sees your IP address. Off unless you turn it on.</p>
+      </fieldset>
+
       <h3 class="settings-label" data-i18n="settings.shortcuts">Keyboard shortcuts</h3>
       <div id="shortcutList" class="shortcut-list"></div>
+
+      <p id="settingsVersion" class="settings-version" hidden></p>
     </div>
 
     <div id="statusToast" class="status-toast" role="status" hidden></div>

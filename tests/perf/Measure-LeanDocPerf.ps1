@@ -208,7 +208,8 @@ for ($index = 0; $index -lt $Runs; $index += 1) {
         [void](Read-Events $state 'rendered')
         Start-Sleep -Milliseconds 500
         $started = [DateTime]::UtcNow
-        $secondProcess = Start-Process -FilePath $ExePath -ArgumentList @('--', ('"{0}"' -f $second)) -PassThru
+        # A test store keeps this launch away from the user's update values.
+        $secondProcess = Start-Process -FilePath $ExePath -ArgumentList @('--update-check-store=leandoc-tests-off', '--', ('"{0}"' -f $second)) -PassThru
         $event = Read-Events $state 'rendered' 2
         $handoffs.Add([Math]::Round(($event.Arrived - $started).TotalMilliseconds, 1))
         [void]$secondProcess.WaitForExit(10000)

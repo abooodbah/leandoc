@@ -36,7 +36,10 @@ build session and are not used for 0.1.
 ### Never
 
 Editing, saving, macros, mail merge, network fetches, telemetry, accounts,
-update checks.
+and any update check the user has not turned on. The one request LeanDoc's
+own code may make is the opt-in update check in
+[update-check.md](update-check.md): off by default, at most once a day, never
+in the Microsoft Store edition, and never downloading or installing anything.
 
 ## 2. Architecture
 

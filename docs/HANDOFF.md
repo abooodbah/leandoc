@@ -66,7 +66,8 @@ that only opens Word is useless to the largest audience.
 What the family promises, and LeanDoc must keep:
 
 - **Read-only.** Never edits, saves, imports or rewrites the source file.
-- **Offline.** No telemetry, no update checker, no account, no network retrieval path.
+- **Offline.** No telemetry, no account, no network retrieval path, and no update check unless the
+  user turns it on (docs/update-check.md; none in the Microsoft Store edition).
 - **Measured claims.** Every RAM or size figure in the README states the test machine, method and
   document. LeanMark had to correct a "no network access" headline and a "20 MB" caption that
   contradicted its own table. Do not repeat either mistake.

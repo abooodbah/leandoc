@@ -17,6 +17,18 @@ NS_ASSUME_NONNULL_BEGIN
 // Called by a window when the reader reports its first rendered document.
 - (void)documentDidRender;
 
+// The optional update check (docs/update-check.md). Off unless the user
+// turns it on; at most one request a day, after the first page is shown.
+@property(nonatomic, readonly) BOOL updateCheckEnabled;
+- (void)setUpdateCheckEnabled:(BOOL)enabled;
+// Called by a window once it shows its first page (a document or the empty
+// page).
+- (void)pageShown;
+// The newer version this session found and the user has not dismissed.
+- (nullable NSString *)pendingUpdateVersion;
+- (void)openReleaseForVersion:(NSString *)version;
+- (void)dismissUpdateVersion:(NSString *)version;
+
 @end
 
 NS_ASSUME_NONNULL_END

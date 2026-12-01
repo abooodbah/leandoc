@@ -7,6 +7,16 @@ versioning.
 
 ### Added
 
+- Settings name the version that is running, as "LeanDoc X.Y.Z".
+- An optional update check, off unless you turn it on in Settings. When it
+  is on, LeanDoc asks GitHub at most once a day, after the first page is
+  shown, for the number of its latest release, with a fixed User-Agent, no
+  cookie, and nothing about you or your documents. If a newer version
+  exists, a quiet line under the toolbar says so, with a button that opens
+  its release page or, for a winget, Scoop, or Chocolatey install, the
+  command that updates it. Being offline or rate limited shows nothing.
+  Nothing is downloaded or installed. The Microsoft Store edition has no
+  update check. [docs/update-check.md](docs/update-check.md) describes it.
 - Equations that showed an "[Equation]" marker are now drawn: accents, a
   subscript and superscript together, limits above, border boxes and
   phantoms, an equation inside a hyperlink, and equations missing a
@@ -18,6 +28,9 @@ versioning.
 
 ### Changed
 
+- The privacy sections of the README, the website, SECURITY.md, and the
+  release notes template now describe the optional update check instead of
+  saying that LeanDoc's code makes no network requests.
 - Equations follow Word more closely: letters in italics, function names
   and numbers upright, limits of an integral beside it and of a sum above
   and below it, and an equation paragraph centred unless it says
