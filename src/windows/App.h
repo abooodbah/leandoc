@@ -15,7 +15,7 @@
 #include <WebView2.h>
 
 #include "EditorChoice.h"
-#include "HostJson.h"
+#include "core/HostJson.h"
 
 namespace leandoc::windows_host {
 

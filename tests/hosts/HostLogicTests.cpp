@@ -8,7 +8,7 @@
 #include "linux/TestHooks.h"
 #include "windows/ContextMenu.h"
 #include "windows/EditorChoice.h"
-#include "windows/HostJson.h"
+#include "core/HostJson.h"
 #include "windows/TestHooks.h"
 
 #include <cstdlib>
