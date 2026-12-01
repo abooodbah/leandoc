@@ -384,7 +384,8 @@ LeanDoc's own code makes no network request unless you turn on the update
 check in Settings. It is off by default. When it is on, LeanDoc asks GitHub
 at most once a day for the number of its latest release, after the first
 page is shown, with a fixed User-Agent and no cookie; nothing about you or
-your documents is sent, and nothing is downloaded. If a newer version
+your documents is sent (GitHub sees the IP address the request comes from),
+and nothing is downloaded. If a newer version
 exists, a line under the toolbar says so and offers its release page, or,
 for a winget, Scoop, or Chocolatey install, shows the command that updates
 it. [docs/update-check.md](docs/update-check.md) gives the details. The

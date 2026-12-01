@@ -130,9 +130,12 @@ and `pageColor`, and the reader posts `setPageColor` when the reader changes
 it. Zoom stays per session in the reader. The smoke
 test writes no settings.
 
-The update check is off unless its value is 1 or true. In test mode these
-three values are never read or written here (see Test hooks). The Linux
-host loads `settings.ini` before saving it and sets only its own keys. The last check is in
+The update check is off unless its value is 1 or true. Each of the three
+is written alone when it changes, never with the other settings, and they
+are read again before a check, so two LeanDoc processes cannot write older
+copies over each other. In test mode they are never read or written here
+(see Test hooks). The Linux host loads `settings.ini` before saving it and
+sets only its own keys. The last check is in
 seconds since 1970, saved before the request is sent; the dismissed value is
 the one version the user dismissed. The rules are in
 [update-check.md](../update-check.md).
