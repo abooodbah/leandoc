@@ -486,15 +486,10 @@
             This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
           </p>
           <p>
-            LeanDoc's own code makes no network request unless you turn on the
-            update check in Settings, which is off by default. When it is on,
-            LeanDoc sends one request a day at most to GitHub
-            (<code>api.github.com</code>) for the number of its latest release,
-            with a fixed User-Agent and no cookie, identifier, or document
-            data; GitHub receives it, and with it your IP address, under
-            GitHub's own privacy terms. The Microsoft Store edition has no
-            update check. LeanDoc has no telemetry and no account, and it never
-            fetches anything a document points to. A link you click opens in your browser or mail app, and
+            LeanDoc's own code makes no network requests, except the update
+            check if you turn it on in Settings. It has no telemetry and no
+            account, and it never fetches anything a document points to. A
+            link you click opens in your browser or mail app, and
             Open Word for the web opens a web page in your browser, only after
             your click. The page is drawn by a web runtime that is not part of
             LeanDoc: on Windows, the Microsoft Edge WebView2 Runtime, a
