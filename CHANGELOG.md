@@ -26,12 +26,35 @@ versioning.
   is not yet the default for `.docx`, whether to open that Settings page. It
   never covers the document or takes the focus, and it does not appear in
   test runs.
+- Equations that showed an "[Equation]" marker are now drawn: accents, a
+  subscript and superscript together, limits above, border boxes and
+  phantoms, an equation inside a hyperlink, and equations missing a
+  property or an argument, such as brackets without their settings or an
+  integral with one limit. LeanDoc draws every equation itself, as MathML,
+  in page view and reading view, and an equation takes its real height
+  when pages are laid out. The equation code loads only for a document
+  that has an equation.
 
 ### Changed
 
 - The privacy sections of the README, the website, SECURITY.md, and the
   release notes template now describe the optional update check instead of
   saying that LeanDoc's code makes no network requests.
+- Equations follow Word more closely: letters in italics, function names
+  and numbers upright, limits of an integral beside it and of a sum above
+  and below it, and an equation paragraph centred unless it says
+  otherwise. Copying a selection that holds an equation copies its
+  characters, as find reads them, not one line per symbol.
+
+### Fixed
+
+- An equation in a tracked deletion is no longer counted as not displayed.
+  It is removed, like the rest of the deletion. Text or a part of an
+  equation deleted as a tracked change inside the equation is removed too;
+  it used to show.
+- An equation in a text box that the page could not draw, such as brackets
+  without their settings, no longer stops the whole document from
+  displaying.
 
 ## [0.4.1] - 2026-11-28
 

@@ -583,7 +583,7 @@ void TestJson() {
         "\"notDisplayed\":true,\"singular\":\"text box\",\"plural\":\"text boxes\"},"
         "{\"code\":\"macros\",\"count\":1,\"notDisplayed\":false,\"singular\":\"macro project\","
         "\"plural\":\"macro projects\"}],\"outline\":[{\"level\":1,\"text\":\"Intro \\\"one\\\"\","
-        "\"paragraph\":0}],\"properties\":{\"title\":\"T\",\"creator\":\"C\","
+        "\"paragraph\":0}],\"equations\":0,\"properties\":{\"title\":\"T\",\"creator\":\"C\","
         "\"rightToLeft\":true}}",
         "report JSON shape");
 
@@ -591,7 +591,7 @@ void TestJson() {
     ExpectEqual(core::ReportToJson(failed),
                 "{\"ok\":false,\"errorCode\":\"not-a-zip\",\"errorMessage\":\"This file is not a "
                 "Word document.\",\"kind\":\"not-a-document\",\"sourceBytes\":14,\"features\":[],"
-                "\"outline\":[],\"properties\":{\"title\":\"\",\"creator\":\"\","
+                "\"outline\":[],\"equations\":0,\"properties\":{\"title\":\"\",\"creator\":\"\","
                 "\"rightToLeft\":false}}",
                 "error report JSON shape");
 
@@ -1084,6 +1084,8 @@ void TestPerformance(const fs::path& fixtures) {
 
 // Text boxes, shapes, and equations count only where docx-preview 0.4.1 does
 // not draw them; see FeatureIsNotDisplayed() in DocCore.cpp.
+int Count(const std::string& haystack, const std::string& needle);
+
 void TestDisplayedFeatures() {
     const auto features = [](const std::string& body) {
         return FeaturesText(OpenEntries(MinimalDocx(body)));
@@ -1134,6 +1136,12 @@ void TestDisplayedFeatures() {
                          "</a:graphic></wp:inline></w:drawing></w:r></w:p>"),
                 "shape=1", "a locked canvas counts as one shape");
 
+    // Equations: the reader draws every Office Math object itself
+    // (assets/math.js), with Word's defaults for a missing property or
+    // argument. Before the reader drew them, these forms counted:
+    // docx-preview drew nothing of m:acc, m:sSubSup, m:limUpp, m:borderBox,
+    // and m:phant, read no equation in a hyperlink, and stopped on a missing
+    // m:dPr or limit.
     const auto math = [](const std::string& content) {
         return "<w:p><m:oMath>" + content + "</m:oMath></w:p>";
     };
@@ -1147,34 +1155,231 @@ void TestDisplayedFeatures() {
                 "", "an equation paragraph is displayed");
     ExpectEqual(features(math("<m:sSubSup><m:e>" + x + "</m:e><m:sub>" + x + "</m:sub><m:sup>" +
                               x + "</m:sup></m:sSubSup>")),
-                "equation=1", "m:sSubSup loses its content");
-    ExpectEqual(features(math("<m:acc><m:e>" + x + "</m:e></m:acc>")), "equation=1",
-                "m:acc loses its content");
-    ExpectEqual(features(math("<m:d><m:e>" + x + "</m:e></m:d>")), "equation=1",
-                "a delimiter without m:dPr stops docx-preview");
-    ExpectEqual(features(math("<m:d><m:dPr/><m:e>" + x + "</m:e></m:d>")), "",
-                "a delimiter with m:dPr is displayed");
+                "", "m:sSubSup is displayed");
+    ExpectEqual(features(math("<m:acc><m:e>" + x + "</m:e></m:acc>")), "",
+                "m:acc is displayed");
+    ExpectEqual(features(math("<m:limUpp><m:e>" + x + "</m:e><m:lim>" + x + "</m:lim></m:limUpp>")),
+                "", "m:limUpp is displayed");
+    ExpectEqual(features(math("<m:borderBox><m:borderBoxPr><m:hideTop/></m:borderBoxPr><m:e>" + x +
+                              "</m:e></m:borderBox>")),
+                "", "m:borderBox is displayed");
+    ExpectEqual(features(math("<m:phant><m:phantPr><m:show m:val=\"0\"/></m:phantPr><m:e>" + x +
+                              "</m:e></m:phant>")),
+                "", "m:phant is displayed");
+    ExpectEqual(features(math("<m:d><m:e>" + x + "</m:e></m:d>")), "",
+                "a delimiter without m:dPr is displayed");
     ExpectEqual(features(math("<m:nary><m:sub>" + x + "</m:sub><m:e>" + x + "</m:e></m:nary>")),
-                "equation=1", "an n-ary operator with only a lower limit stops docx-preview");
-    ExpectEqual(features(math("<m:nary><m:naryPr/><m:sub/><m:sup/><m:e>" + x + "</m:e></m:nary>")),
-                "", "an n-ary operator with both limits is displayed");
+                "", "an n-ary operator with only a lower limit is displayed");
+    ExpectEqual(features(math("<m:nary><m:naryPr/><m:sub/><m:sup/></m:nary>")), "",
+                "an n-ary operator without its base is displayed");
     ExpectEqual(features(math("<m:rad><m:radPr><m:degHide/></m:radPr><m:e>" + x + "</m:e></m:rad>")),
-                "equation=1", "a radical whose degree docx-preview cannot find");
-    ExpectEqual(features(math("<m:rad><m:radPr><m:degHide m:val=\"1\"/></m:radPr><m:e>" + x +
-                              "</m:e></m:rad>")),
-                "", "a square root is displayed");
+                "", "a square root without m:deg is displayed");
+    ExpectEqual(features(math("<m:sPre><m:e>" + x + "</m:e></m:sPre>")), "",
+                "a pre-script without its scripts is displayed");
+    ExpectEqual(features(math("<m:r><m:rPr><m:sty m:val=\"p\"/></m:rPr><w:rPr><w:b/></w:rPr>"
+                              "<m:t>sin</m:t></m:r><w:r><w:t>text</w:t></w:r>"
+                              "<w:bookmarkStart w:id=\"1\" w:name=\"b\"/><w:bookmarkEnd w:id=\"1\"/>")),
+                "", "runs, text runs, and bookmarks inside an equation are displayed");
     ExpectEqual(features("<w:p><w:hyperlink w:anchor=\"a\"><m:oMath>" + x +
                          "</m:oMath></w:hyperlink></w:p>"),
-                "equation=1", "an equation inside a hyperlink is not read");
+                "", "an equation inside a hyperlink is displayed");
+    ExpectEqual(features("<w:p><w:smartTag w:element=\"t\"><m:oMath>" + x +
+                         "</m:oMath></w:smartTag></w:p>"),
+                "", "an equation inside a smart tag is displayed");
     ExpectEqual(features("<w:p><w:ins w:id=\"1\"><m:oMath>" + x + "</m:oMath></w:ins></w:p>"),
                 "tracked-changes=1", "an inserted equation is displayed once accepted");
+    ExpectEqual(features("<w:p><w:del w:id=\"1\"><m:oMath>" + x + "</m:oMath></w:del></w:p>"),
+                "tracked-changes=1", "a deleted equation is removed, not counted");
     ExpectEqual(features("<w:p><w:sdt><w:sdtContent><m:oMath>" + x +
                          "</m:oMath></w:sdtContent></w:sdt></w:p>"),
                 "", "an equation in an inline content control is displayed");
 
+    // What the reader still cannot draw keeps its marker and its count.
+    ExpectEqual(features(math("<m:unknownObject><m:e>" + x + "</m:e></m:unknownObject>")),
+                "equation=1", "an element outside Office Math is not displayed");
+    ExpectEqual(features(math("<m:r><w:drawing/><m:t>x</m:t></m:r>")), "equation=1",
+                "a picture inside an equation is not displayed");
+    ExpectEqual(features(math("<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText>"
+                              "SEQ x</w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"end\"/>"
+                              "</w:r>")),
+                "equation=1", "a field inside an equation is not displayed");
+    ExpectEqual(features("<w:p><w:dir w:val=\"rtl\"><m:oMath>" + x + "</m:oMath></w:dir></w:p>"),
+                "equation=1", "an equation where docx-preview reads no run is not displayed");
+    ExpectEqual(features("<w:p><w:hyperlink w:anchor=\"a\"><w:smartTag w:element=\"t\"><m:oMath>" +
+                         x + "</m:oMath></w:smartTag></w:hyperlink></w:p>"),
+                "equation=1", "an equation in a smart tag inside a hyperlink is not displayed");
+    ExpectEqual(features("<m:oMathPara><m:oMath>" + x + "</m:oMath></m:oMathPara><w:p/>"),
+                "equation=1", "an equation outside a paragraph is not displayed");
+
+    // Each drawn equation moves into a numbered carrier run that docx-preview
+    // shows as its "[Equation]" fallback; the reader reads the mc:Choice.
+    const std::string drawn = SanitizedBody(
+        "<w:p><w:r><w:t>Before </w:t></w:r><m:oMath>" + x +
+        "</m:oMath><w:r><w:t> between </w:t></w:r><w:hyperlink w:anchor=\"a\"><m:oMathPara><m:oMath>" +
+        x + "</m:oMath></m:oMathPara></w:hyperlink><m:oMath><m:unknownObject/></m:oMath></w:p>");
+    Expect(Contains(drawn, "<w:rStyle w:val=\"LeanDocEquation0\"/>") &&
+               Contains(drawn, "<w:rStyle w:val=\"LeanDocEquation1\"/>") &&
+               !Contains(drawn, "LeanDocEquation2"),
+           "drawn equations are numbered in document order");
+    Expect(Contains(drawn, "<mc:Choice Requires=\"ldmath\"><m:oMath>") &&
+               Contains(drawn, "<mc:Choice Requires=\"ldmath\"><m:oMathPara>") &&
+               Contains(drawn, "xmlns:ldmath=\"urn:leandoc:math\"") &&
+               Contains(drawn, "<mc:Fallback><w:t>[Equation]</w:t></mc:Fallback>"),
+           "a carrier holds the equation in its mc:Choice and the marker in its mc:Fallback");
+    Expect(Count(drawn, "<mc:AlternateContent") == 2 && Count(drawn, "[Equation]") == 3,
+           "the undrawn equation is a plain marker");
+    ExpectEqual(BodyText(drawn), "Before between [Equation]",
+                "the text of a carrier is its fallback, which readers of the text skip");
+    const core::OpenResult counted = OpenEntries(MinimalDocx(
+        "<w:p>" + std::string("<m:oMath>") + x + "</m:oMath><m:oMath><m:unknownObject/></m:oMath></w:p>"));
+    Expect(Contains(core::ReportToJson(counted), "\"equations\":1,"),
+           "the report counts the drawn equations");
+    const core::OpenResult none = OpenEntries(MinimalDocx("<w:p><w:r><w:t>Text</w:t></w:r></w:p>"));
+    Expect(Contains(core::ReportToJson(none), "\"equations\":0,"),
+           "a document without equations reports none");
+
+    // No raw equation reaches docx-preview: every m:oMath and m:oMathPara of
+    // the sanitized part sits in a carrier's mc:Choice, the carriers'
+    // numbers are unique, and only the core's own carriers keep one.
+    const auto carried = [](const std::string& part) {
+        const int raw = Count(part, "<m:oMath>") + Count(part, "<m:oMath ") + Count(part, "<m:oMathPara>") +
+                        Count(part, "<m:oMathPara ");
+        const int wrapped = Count(part, "<mc:Choice Requires=\"ldmath\"><m:oMath");
+        return raw == wrapped;
+    };
+    const auto uniqueNumbers = [](const std::string& part, int expected) {
+        for (int number = 0; number < expected; ++number) {
+            if (Count(part, "\"LeanDocEquation" + std::to_string(number) + "\"") != 1) {
+                return false;
+            }
+        }
+        return Count(part, "LeanDocEquation") == expected;
+    };
+    // A text box as Word writes it: a DrawingML text box in mc:Choice and the
+    // same text box in VML in mc:Fallback, which is what docx-preview draws.
+    const auto textBox = [](const std::string& equation) {
+        const std::string content = "<w:txbxContent><w:p><m:oMath>" + equation + "</m:oMath></w:p></w:txbxContent>";
+        return "<w:p><w:r><mc:AlternateContent><mc:Choice Requires=\"wps\"><w:drawing><wp:inline>"
+               "<wp:extent cx=\"1\" cy=\"1\"/><wp:docPr id=\"1\" name=\"t\"/><a:graphic><a:graphicData "
+               "uri=\"http://schemas.microsoft.com/office/word/2010/wordprocessingShape\"><wps:wsp><wps:txbx>" +
+               content + "</wps:txbx></wps:wsp></a:graphicData></a:graphic></wp:inline></w:drawing>"
+               "</mc:Choice><mc:Fallback><w:pict><v:shape style=\"width:90pt;height:30pt\"><v:textbox>" + content +
+               "</v:textbox></v:shape></w:pict></mc:Fallback></mc:AlternateContent></w:r></w:p>";
+    };
+    const std::string accent = "<m:acc><m:e>" + x + "</m:e></m:acc>";
+    ExpectEqual(features(textBox(accent)), "", "an accent in a text box with a VML fallback is displayed");
+    std::string output = SanitizedBody(textBox(accent));
+    Expect(carried(output) && uniqueNumbers(output, 2),
+           "both copies of an equation in a text box are carried, with their own numbers");
+    output = SanitizedBody(textBox("<m:d><m:e>" + x + "</m:e></m:d>"));
+    Expect(carried(output), "a delimiter without m:dPr in a text box never reaches docx-preview");
+    const std::string unknown = "<m:unknownObject><m:e>" + x + "</m:e></m:unknownObject>";
+    ExpectEqual(features(textBox(unknown)), "equation=1",
+                "an equation the reader cannot draw in a text box counts once");
+    output = SanitizedBody(textBox(unknown));
+    Expect(!Contains(output, "unknownObject") && Count(output, "[Equation]") == 2,
+           "both copies of it become markers");
+
+    // Carriers and carrier numbers the document wrote itself. One in the
+    // carrier's own form (a sanitized package opened again) is renumbered
+    // with the real equations; a look-alike whose fallback is not the
+    // marker loses its number and shows its fallback, whose equation is
+    // carried like any other.
+    const auto forgedCarrier = [](const std::string& fallback) {
+        return "<w:r><w:rPr><w:rStyle w:val=\"LeanDocEquation0\"/></w:rPr><mc:AlternateContent "
+               "xmlns:ldmath=\"urn:leandoc:math\"><mc:Choice Requires=\"ldmath\"><m:oMath><m:r><m:t>HIDDEN"
+               "</m:t></m:r></m:oMath></mc:Choice><mc:Fallback>" + fallback + "</mc:Fallback>"
+               "</mc:AlternateContent></w:r>";
+    };
+    const std::string square = "<m:oMath><m:sSup><m:e>" + x + "</m:e><m:sup><m:r><m:t>2</m:t></m:r></m:sup>"
+                               "</m:sSup></m:oMath>";
+    output = SanitizedBody("<w:p>" + forgedCarrier("<w:t>[Equation]</w:t>") + square + "</w:p>");
+    Expect(carried(output) && uniqueNumbers(output, 2),
+           "a carrier in the core's own form is renumbered with the real equations");
+    output = SanitizedBody("<w:p>" + forgedCarrier("<w:pict><v:shape><v:textbox><w:txbxContent><w:p><m:oMath>"
+                                                   "<m:d><m:e>" + x + "</m:e></m:d></m:oMath></w:p>"
+                                                   "</w:txbxContent></v:textbox></v:shape></w:pict>") +
+                           square + "</w:p>");
+    Expect(carried(output) && uniqueNumbers(output, 2) && !Contains(output, "HIDDEN"),
+           "a look-alike carrier shows its fallback, whose equation is carried");
+    output = SanitizedBody("<w:p><m:oMath><m:r><w:rPr><w:rStyle w:val=\"LeanDocEquation0\"/></w:rPr><m:t>a</m:t>"
+                           "</m:r><m:f><m:fPr><m:ctrlPr><w:rPr><w:rStyle w:val=\"LeanDocEquation0\"/></w:rPr>"
+                           "</m:ctrlPr></m:fPr><m:num>" + x + "</m:num><m:den>" + x + "</m:den></m:f></m:oMath>"
+                           "<w:r><w:rPr><w:rStyle w:val=\"LeanDocEquation7\"/></w:rPr><w:t>b</w:t></w:r></w:p>");
+    Expect(uniqueNumbers(output, 1) && Contains(output, "<w:t>b</w:t>"),
+           "a carrier style the core did not write is dropped, its text kept");
+
+    // A carrier in the core's own form whose namespace declarations sit on
+    // the run, its mc:AlternateContent, or its mc:Choice keeps them when it
+    // is unwrapped: the equation stays an equation, carried again.
+    const std::string mathNamespace =
+        " xmlns:m=\"http://schemas.openxmlformats.org/officeDocument/2006/math\"";
+    for (int place = 0; place < 3; ++place) {
+        const auto at = [&](int where) { return place == where ? mathNamespace : std::string(); };
+        auto entries = MinimalDocx("");
+        entries[2].data =
+            "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:document "
+            "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" "
+            "xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\"><w:body><w:p>"
+            "<w:r" + at(0) + "><w:rPr><w:rStyle w:val=\"LeanDocEquation0\"/></w:rPr><mc:AlternateContent "
+            "xmlns:ldmath=\"urn:leandoc:math\"" + at(1) + "><mc:Choice Requires=\"ldmath\"" + at(2) +
+            "><m:oMath><m:r><m:t>q</m:t></m:r></m:oMath></mc:Choice><mc:Fallback><w:t>[Equation]</w:t>"
+            "</mc:Fallback></mc:AlternateContent></w:r></w:p></w:body></w:document>";
+        const core::OpenResult result = OpenEntries(entries);
+        const auto parts = Unzip(result.sanitizedPackage);
+        const auto main = parts.find("word/document.xml");
+        const std::string sanitized = main == parts.end() ? std::string() : main->second;
+        Expect(result.ok && FeaturesText(result).empty() &&
+                   Contains(core::ReportToJson(result), "\"equations\":1,") &&
+                   Contains(sanitized, mathNamespace.c_str() + 1),
+               std::string("an unwrapped carrier keeps the namespace declared on its ") +
+                   (place == 0 ? "run" : place == 1 ? "mc:AlternateContent" : "mc:Choice"));
+    }
+
+    // A carrier style in a text box's VML fallback is found too: the real
+    // equation keeps the only number, and opening the output again changes
+    // nothing.
+    const std::string styledInFallback =
+        "<w:p><w:r><mc:AlternateContent><mc:Choice Requires=\"wps\"><w:drawing><wp:inline><wp:extent cx=\"1\" "
+        "cy=\"1\"/><wp:docPr id=\"1\" name=\"t\"/><a:graphic><a:graphicData uri=\"http://schemas.microsoft.com/"
+        "office/word/2010/wordprocessingShape\"><wps:wsp><wps:txbx><w:txbxContent><w:p><w:r><w:t>In box</w:t>"
+        "</w:r></w:p></w:txbxContent></wps:txbx></wps:wsp></a:graphicData></a:graphic></wp:inline></w:drawing>"
+        "</mc:Choice><mc:Fallback><w:pict><v:shape style=\"width:90pt;height:30pt\"><v:textbox><w:txbxContent>"
+        "<w:p><w:r><w:rPr><w:rStyle w:val=\"LeanDocEquation0\"/></w:rPr><w:t>In box</w:t></w:r></w:p>"
+        "</w:txbxContent></v:textbox></v:shape></w:pict></mc:Fallback></mc:AlternateContent></w:r><m:oMath>" + x +
+        "</m:oMath></w:p>";
+    const core::OpenResult styled = OpenEntries(MinimalDocx(styledInFallback));
+    output = SanitizedBody(styledInFallback);
+    Expect(FeaturesText(styled).empty() && uniqueNumbers(output, 1) && carried(output),
+           "a carrier style in an mc:Fallback is removed, and the real equation keeps the only number");
+    const core::OpenResult reopened = core::OpenDocumentBytes(styled.sanitizedPackage);
+    Expect(PackageBodyText(reopened.sanitizedPackage) == PackageBodyText(styled.sanitizedPackage) &&
+               FeaturesText(reopened).empty(),
+           "opening that output again changes nothing");
+
+    // A tracked deletion inside an equation is accepted: the deleted run, and
+    // an object whose control properties are deleted, go; an insertion stays.
+    output = SanitizedBody("<w:p><m:oMath><m:r><m:t>a</m:t></m:r><m:r><w:rPr><w:del w:id=\"1\" "
+                           "w:author=\"R\"/></w:rPr><m:t>DELETED</m:t></m:r><m:r><w:rPr><w:ins w:id=\"2\" "
+                           "w:author=\"R\"/></w:rPr><m:t>KEPT</m:t></m:r><m:r><w:rPr><w:moveFrom w:id=\"3\" "
+                           "w:author=\"R\"/></w:rPr><m:t>MOVED</m:t></m:r><m:f><m:fPr><m:ctrlPr><w:del "
+                           "w:id=\"4\" w:author=\"R\"><w:rPr/></w:del></m:ctrlPr></m:fPr><m:num><m:r><m:t>GONE"
+                           "</m:t></m:r></m:num><m:den>" + x + "</m:den></m:f></m:oMath></w:p>");
+    Expect(!Contains(output, "DELETED") && !Contains(output, "MOVED") && !Contains(output, "GONE") &&
+               Contains(output, "KEPT") && Contains(output, "<m:t>a</m:t>"),
+           "deleted runs and objects inside an equation are removed");
+
+    // The report counts the carriers the sanitized package holds: none for
+    // an equation in a deleted table row.
+    const core::OpenResult deletedRow = OpenEntries(MinimalDocx(
+        "<w:tbl><w:tr><w:trPr><w:del w:id=\"1\" w:author=\"R\"/></w:trPr><w:tc><w:p><m:oMath>" + x +
+        "</m:oMath></w:p></w:tc></w:tr></w:tbl><w:p/>"));
+    Expect(Contains(core::ReportToJson(deletedRow), "\"equations\":0,"),
+           "an equation in a deleted table row is not counted for the reader");
+
     // docx-preview drops w:fldSimple and its content, so every simple field
     // reaches the reader as its cached result.
-    std::string output = SanitizedBody(
+    output = SanitizedBody(
         "<w:p><w:fldSimple w:instr=\" PAGE \"><w:r><w:t>7</w:t></w:r></w:fldSimple>"
         "<w:fldSimple w:instr=\"INCLUDETEXT x\"><w:r><w:t> cached</w:t></w:r></w:fldSimple></w:p>");
     Expect(BodyText(output) == "7 cached" && !Contains(output, "fldSimple") &&

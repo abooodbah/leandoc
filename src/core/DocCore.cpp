@@ -531,8 +531,9 @@ private:
             }
         }
 
+        std::uint32_t carriers = 0;
         if (role == Role::Main || role == Role::Story) {
-            detail::AnalyzeStory(part->document, externalIds, tally_);
+            carriers = detail::AnalyzeStory(part->document, externalIds, tally_);
         } else if (role == Role::FontTable) {
             for (const char* local : {"embedRegular", "embedBold", "embedItalic",
                                       "embedBoldItalic"}) {
@@ -549,6 +550,11 @@ private:
 
         std::unordered_set<std::string> usedIds;
         detail::SanitizePart(part->document, keptIds, usedIds);
+        // Only a part that has carriers is walked again to count those the
+        // sanitizer kept.
+        if (carriers > 0) {
+            tally_.drawnEquations += detail::CountCarriers(part->document);
+        }
 
         if (role == Role::Main) {
             const detail::StyleTable styles = detail::ReadStyles(styles_ ? &styles_->document : nullptr);
@@ -694,6 +700,7 @@ private:
                     {static_cast<Feature>(index), tally_.counts[index]});
             }
         }
+        result_.equations = tally_.drawnEquations;
     }
 
     bool CopyImages() {
@@ -936,10 +943,11 @@ const char* FeatureCode(Feature feature) {
 }
 
 // The first eight features are content the reader does not show. The core
-// counts them only where docx-preview 0.4.1, the reader's layout engine, does
-// not draw them, so "not displayed" in the fidelity bar is true for every
-// item it counts. Checked against docx-preview 0.4.1's source and by
-// rendering probe documents in Chromium (2026-10-20):
+// counts them only where the reader does not draw them (docx-preview 0.4.1,
+// its layout engine, and for equations assets/math.js), so "not displayed"
+// in the fidelity bar is true for every item it counts. Checked against
+// docx-preview 0.4.1's source and by rendering probe documents in Chromium
+// (2026-10-20; equations 2026-12-01, also in WebKitGTK):
 //
 // - TextBox: docx-preview draws VML text boxes (v:textbox) as SVG
 //   foreignObject with their paragraphs, but only inside a w:pict that is a
@@ -950,14 +958,25 @@ const char* FeatureCode(Feature feature) {
 //   must be the w:pict. A DrawingML text box therefore displays when Word
 //   wrote a VML fallback, and counts here only when it has none. Text that
 //   overflows the box size Word recorded is clipped.
-// - Equation: docx-preview renders OMML as MathML for f, func, rad, sSup,
-//   sSub, sPre, d, nary, eqArr, limLow, m, box, bar, and groupChr, and only
-//   for m:oMath or m:oMathPara directly in a paragraph (or in an inline
-//   content control). An equation counts when it uses any other element
-//   (m:acc, m:sSubSup, m:limUpp, m:borderBox, m:phant lose their content), sits
-//   elsewhere (for example in a hyperlink), or lacks a property or argument
-//   element whose absence makes docx-preview throw and abandon the whole
-//   document (m:d without m:dPr, m:nary with one limit, and so on).
+// - Equation: the reader draws equations itself (assets/math.js), as
+//   MathML, from every Office Math object (acc, bar, borderBox, box, d,
+//   eqArr, f, func, groupChr, limLow, limUpp, m, nary, phant, rad, sPre,
+//   sSub, sSubSup, sSup) and run, with Word's defaults for any missing
+//   property or argument element. docx-preview never reads an equation:
+//   the core moves each one it reports as drawn into a numbered run that
+//   docx-preview draws as "[Equation]", and the reader replaces that run
+//   (AnalyzeStory in Word.cpp). This includes the copy in an mc:Fallback,
+//   such as a text box's VML fallback, which is the copy docx-preview
+//   shows; only the mc:Choice copy is counted. An equation counts when it
+//   holds anything else (a field, a picture, or an element outside Office
+//   Math), or sits where docx-preview reads no run (outside a paragraph,
+//   or in w:dir, w:bdo, w:customXml, or w:fldSimple). It then shows an
+//   "[Equation]" marker. An equation in a tracked deletion is removed and
+//   not counted, and so is a run or object deleted inside an equation.
+//   Carrier runs and numbers already in a document are not trusted: one in
+//   the carrier's exact form is unwrapped and carried again, and every
+//   other carrier style is removed. If the reader still cannot draw a
+//   carrier, it counts that marker in the fidelity bar itself.
 // - Shape: docx-preview draws v:rect, v:oval, and v:line, also from a VML
 //   fallback. v:shape becomes an empty SVG group, and DrawingML shapes,
 //   groups, and locked canvases are not drawn. Only the drawn VML forms
@@ -968,8 +987,9 @@ const char* FeatureCode(Feature feature) {
 //   load an altChunk into an iframe, which LeanDoc never allows.
 //
 // The tests in tests/core/CoreTests.cpp (TestDisplayedFeatures) and the
-// fixtures features/not-displayed.docx and features/drawn-content.docx pin
-// these rules. Recheck them whenever the pinned docx-preview changes.
+// fixtures features/not-displayed.docx, features/drawn-content.docx, and
+// features/malformed-equation.docx pin these rules. Recheck them whenever
+// the pinned docx-preview or assets/math.js changes.
 bool FeatureIsNotDisplayed(Feature feature) {
     return static_cast<int>(feature) <= static_cast<int>(Feature::AltChunk);
 }
@@ -1135,7 +1155,9 @@ std::string ReportToJson(const OpenResult& result) {
         json += std::to_string(entry.paragraphIndex);
         json += '}';
     }
-    json += "],\"properties\":{\"title\":";
+    json += "],\"equations\":";
+    json += std::to_string(result.equations);
+    json += ",\"properties\":{\"title\":";
     AppendQuoted(json, result.properties.title);
     json += ",\"creator\":";
     AppendQuoted(json, result.properties.creator);

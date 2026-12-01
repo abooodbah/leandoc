@@ -709,7 +709,7 @@ test("The stage script copies the runtime files and refuses source folders", () 
     const result = spawnSync(process.execPath, [script, destination], { encoding: "utf8" });
     assert.equal(result.status, 0, result.stderr);
     const list = (folder) => readdirSync(path.join(destination, folder)).sort();
-    assert.deepEqual(readdirSync(destination).sort(), ["fidelity.js", "fixups.js", "fonts", "reader.css", "reader.html", "reader.js", "vendor"]);
+    assert.deepEqual(readdirSync(destination).sort(), ["fidelity.js", "fixups.js", "fonts", "math.js", "reader.css", "reader.html", "reader.js", "vendor"]);
     assert.deepEqual(list("vendor"), ["docx-preview.min.js", "jszip.min.js"]);
     const css = readFileSync(path.join(repositoryRoot, "assets", "reader.css"), "utf8");
     const referenced = [...css.matchAll(/url\("\/fonts\/([^"]+)"\)/g)].map((match) => match[1]).sort();
@@ -722,7 +722,7 @@ test("The stage script copies the runtime files and refuses source folders", () 
 test("Reader files contain no em dash and no banned wording", () => {
   const banned = /\u2014|ultra-lightweight|blazing fast|zero dependency|completely secure/i;
   const files = [
-    ...["reader.html", "reader.css", "reader.js", "fixups.js", "fidelity.js"].map((file) => path.join("assets", file)),
+    ...["reader.html", "reader.css", "reader.js", "fixups.js", "fidelity.js", "math.js"].map((file) => path.join("assets", file)),
     ...readdirSync(path.join(repositoryRoot, "tests", "reader"))
       .filter((file) => /\.(mjs|json|md|py)$/.test(file))
       .map((file) => path.join("tests", "reader", file)),

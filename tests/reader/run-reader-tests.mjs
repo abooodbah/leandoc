@@ -37,6 +37,9 @@ import { ARABIC_TEXT, LATIN_TEXT, MONO_TEXT, makeFontsBoxesDocx } from "./make-f
 import { makeClippedRowDocx, makeEmptyTableDocx, makeExactRowDocx, makePaddedRowDocx, makeTallRowDocx } from "./make-table-geometry-docx.mjs";
 import { makeColumnBreakDocx } from "./make-column-break-docx.mjs";
 import { makeListLabelDocx } from "./make-list-label-docx.mjs";
+import {
+  makeHijackedDocx, makeMathDocx, makePlainDocx, makeTallEquationDocx, makeTwoHeadersDocx, makeUndrawableDocx
+} from "./make-math-docx.mjs";
 
 const screenshotDirectory = path.join(repositoryRoot, "artifacts", "reader-screenshots");
 let browser;
@@ -398,6 +401,9 @@ describe("core fixtures through leandoc-inspect (RENDER-01, FIDELITY-01)", { ski
         const coreText = extra.coreText === false ? [] : core.text || [];
         for (const line of [...coreText, ...(extra.text || [])]) {
           assert.ok(text.includes(normalize(line)), `${file}: text "${line}"`);
+        }
+        for (const line of extra.absentText || []) {
+          assert.ok(!text.includes(normalize(line)), `${file}: no text "${line}"`);
         }
         const outline = await host.page.$$eval("#outlineList a", (links) => links.map((link) => link.textContent));
         assert.deepEqual(outline, (core.outline || []).map((entry) => entry[1]), `${file}: outline`);
@@ -2814,6 +2820,9 @@ describe("page view follows Word's tables and equations", () => {
             });
             return {
               maths: paragraph.querySelectorAll("math").length,
+              // A line cut at a space holds characters, never the space alone.
+              blankLines: Array.from(paragraph.querySelectorAll(".ld-math-lines > math"))
+                .filter((math) => !math.textContent.trim()).length,
               starts: starts.map((start) => points(start.left - box.left)),
               left: points(Math.min(...rects.map((rect) => rect.left)) - box.left),
               right: points(Math.max(...rects.map((rect) => rect.right)) - box.left),
@@ -2846,6 +2855,7 @@ describe("page view follows Word's tables and equations", () => {
         assert.equal(equation.hits, 0, `${name} is drawn over ${equation.hits} lines of the right column`);
         assert.ok(equation.height > equation.size * 2, `${name} is ${equation.height} pt tall at ${equation.size} pt type; Word sets it on three or four lines`);
         assert.ok(equation.nextGap >= -0.5, `what follows ${name} starts ${equation.nextGap} pt below it`);
+        assert.equal(equation.blankLines, 0, `${name} has no line of spaces only`);
         // Word prints a space before "=" and before "Beta", after a comma or
         // a plus sign.
         assert.ok(equation.equalsGap === null || equation.equalsGap > 1.5, `${name}: "=" is ${equation.equalsGap} pt from the name before it`);
@@ -2875,6 +2885,329 @@ describe("page view follows Word's tables and equations", () => {
         assert.ok(equation.right <= 289, `equation ${index + 1} reaches ${equation.right} pt; the left column ends at 288 pt`);
       });
     });
+  });
+});
+
+// Equations: the core hands each one over in a carrier run that docx-preview
+// draws as "[Equation]", and assets/math.js, loaded only for a document with
+// equations, draws it as MathML before the pages are laid out.
+// WCAG contrast of two computed rgb() colours.
+function contrastOf(a, b) {
+  const luminance = (rgb) => {
+    const [r, g, b2] = rgb.match(/\d+(\.\d+)?/g).slice(0, 3).map(Number).map((v) => {
+      const c = v / 255;
+      return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b2;
+  };
+  const [x, y] = [luminance(a), luminance(b)].sort((p, q) => q - p);
+  return (x + 0.05) / (y + 0.05);
+}
+
+describe("equations are drawn as MathML (assets/math.js)", () => {
+  // Each inline equation sits in a paragraph that starts with its id.
+  function equations(host) {
+    return host.page.evaluate(() => {
+      const strip = (node) => node.outerHTML.replace(/ style="[^"]*"/g, "");
+      const result = {};
+      document.querySelectorAll("#docBody p").forEach((paragraph) => {
+        const id = /^(\w+): /.exec(paragraph.textContent);
+        const math = paragraph.querySelector("math");
+        if (id && math) {
+          const box = math.getBoundingClientRect();
+          result[id[1]] = { html: strip(math), width: box.width, height: box.height, text: math.textContent };
+        }
+      });
+      return result;
+    });
+  }
+
+  test("every Office Math object is drawn, with Word's defaults where a property or argument is missing", async () => {
+    await withHost({}, async (host) => {
+      const { bytes, report } = await makeMathDocx();
+      await host.openDocument({ bytes, report, fileName: "equations.docx" });
+      const found = await equations(host);
+      const expected = {
+        acc: "<math><mover accent=\"true\"><mi>v</mi><mo accent=\"true\" stretchy=\"true\">→</mo></mover></math>",
+        accDefault: "<math><mover accent=\"true\"><mi>x</mi><mo accent=\"true\" stretchy=\"false\">ˆ</mo></mover></math>",
+        barTop: "<math><mrow><mi>x</mi></mrow></math>",
+        borderBox: "<math><mrow><mi>x</mi></mrow></math>",
+        box: "<math><mrow><mi>x</mi></mrow></math>",
+        dDefault: "<math><mrow><mo fence=\"true\" form=\"prefix\" stretchy=\"true\" symmetric=\"true\">(</mo><mrow><mi>a</mi><mo>+</mo><mi>b</mi></mrow><mo fence=\"true\" form=\"postfix\" stretchy=\"true\" symmetric=\"true\">)</mo></mrow></math>",
+        dSet: "<math><mrow><mo fence=\"true\" form=\"prefix\" stretchy=\"true\" symmetric=\"true\">{</mo><mi>a</mi><mo separator=\"true\" stretchy=\"true\" symmetric=\"true\">,</mo><mi>b</mi></mrow></math>",
+        eqArr: "<math><mtable displaystyle=\"true\"><mtr><mtd columnalign=\"right\"><mi>a</mi></mtd><mtd columnalign=\"left\"><mrow><mo>=</mo><mi>b</mi></mrow></mtd></mtr><mtr><mtd columnalign=\"right\"><mrow><mi>c</mi><mi>c</mi></mrow></mtd><mtd columnalign=\"left\"><mrow><mo>=</mo><mi>d</mi></mrow></mtd></mtr></mtable></math>",
+        fBar: "<math><mfrac><mn>1</mn><mn>2</mn></mfrac></math>",
+        fNoBar: "<math><mfrac linethickness=\"0\"><mi>n</mi><mi>k</mi></mfrac></math>",
+        fLin: "<math><mrow><mi>a</mi><mo stretchy=\"false\">/</mo><mi>b</mi></mrow></math>",
+        func: "<math><mrow><mi mathvariant=\"normal\">sin</mi><mspace width=\"0.1667em\"></mspace><mi>x</mi></mrow></math>",
+        groupChr: "<math><munder><mrow><mi>a</mi><mo>+</mo><mi>b</mi></mrow><mo stretchy=\"true\">⏟</mo></munder></math>",
+        limLow: "<math><munder><mi mathvariant=\"normal\">lim</mi><mrow><mi>n</mi><mo>→</mo><mo>∞</mo></mrow></munder></math>",
+        limUpp: "<math><mover><mo>=</mo><mrow><mi>d</mi><mi>e</mi><mi>f</mi></mrow></mover></math>",
+        matrix: "<math><mtable><mtr><mtd columnalign=\"left\"><mn>1</mn></mtd><mtd columnalign=\"right\"><mn>0</mn></mtd></mtr><mtr><mtd columnalign=\"left\"><mn>0</mn></mtd><mtd columnalign=\"right\"><mn>1</mn></mtd></mtr></mtable></math>",
+        naryIntegral: "<math><mrow><msubsup><mo largeop=\"true\" movablelimits=\"false\">∫</mo><mn>0</mn><mn>1</mn></msubsup><mi>x</mi></mrow></math>",
+        narySum: "<math><mrow><munderover><mo largeop=\"true\" movablelimits=\"false\">∑</mo><mi>i</mi><mi>n</mi></munderover><mi>x</mi></mrow></math>",
+        naryHidden: "<math><mrow><msub><mo largeop=\"true\" movablelimits=\"false\">∑</mo><mi>i</mi></msub><mi>x</mi></mrow></math>",
+        naryOneLimit: "<math><mrow><msub><mo largeop=\"true\" movablelimits=\"false\">∫</mo><mi>i</mi></msub><mi>x</mi></mrow></math>",
+        phantHidden: "<math><mphantom><mrow><mi>w</mi><mi>i</mi><mi>d</mi><mi>e</mi></mrow></mphantom></math>",
+        phantZero: "<math><mpadded width=\"0\"><mi>x</mi></mpadded></math>",
+        radDegree: "<math><mroot><mi>x</mi><mn>3</mn></mroot></math>",
+        radSquare: "<math><msqrt><mi>x</mi></msqrt></math>",
+        sPre: "<math><mmultiscripts><mi>x</mi><mprescripts></mprescripts><mi>i</mi><mn>2</mn></mmultiscripts></math>",
+        sSub: "<math><msub><mi>x</mi><mi>i</mi></msub></math>",
+        sSup: "<math><msup><mi>x</mi><mn>2</mn></msup></math>",
+        sSubSup: "<math><msubsup><mi>x</mi><mi>i</mi><mn>2</mn></msubsup></math>",
+        runs: "<math><mi>a</mi><mi>b</mi><mn>12.5</mn><mo>+</mo><mi mathvariant=\"normal\">Γ</mi><mi mathvariant=\"normal\">ℝ</mi><mtext>if</mtext><mtext> text</mtext></math>",
+        linked: "<math><mi>k</mi><mo>=</mo><mn>1</mn></math>",
+        header: "<math><mi>h</mi><mo>=</mo><mn>1</mn></math>"
+      };
+      for (const [id, html] of Object.entries(expected)) {
+        assert.ok(found[id], `${id}: an equation is drawn`);
+        assert.equal(found[id].html, html, `${id}: its MathML`);
+        assert.ok(found[id].height > 0, `${id}: it has a height`);
+        if (!/^phant/.test(id)) {
+          assert.ok(found[id].width > 0, `${id}: it has a width`);
+        }
+      }
+      const details = await host.page.evaluate(() => {
+        const paragraph = (start) => Array.from(document.querySelectorAll("#docBody p")).find((p) => p.textContent.startsWith(start));
+        const style = (start, selector) => {
+          const node = paragraph(start).querySelector(selector);
+          return node ? node.getAttribute("style") || "" : null;
+        };
+        const display = paragraph("E=mc2");
+        const color = paragraph("color: ").querySelector("mi");
+        return {
+          barTop: style("barTop: ", "math > mrow"),
+          barBottom: style("barBottom: ", "math > mrow"),
+          borderBox: getComputedStyle(paragraph("borderBox: ").querySelector("math > mrow")),
+          borderSides: ["Top", "Right", "Bottom", "Left"].map((side) =>
+            getComputedStyle(paragraph("borderBox: ").querySelector("math > mrow"))[`border${side}Style`]),
+          strike: getComputedStyle(paragraph("borderBox: ").querySelector("math > mrow")).backgroundImage,
+          display: display ? {
+            html: display.innerHTML.replace(/ style="[^"]*"/g, ""), align: getComputedStyle(display).textAlign
+          } : null,
+          linkedInLink: !!paragraph("linked: ").querySelector("a math"),
+          colorStyle: color.getAttribute("style"),
+          color: getComputedStyle(color).color,
+          broken: paragraph("broken: ").textContent,
+          placeholders: document.querySelectorAll("[id^=\"ld-math-\"]").length
+        };
+      });
+      assert.match(details.barTop, /border-top: 0\.06em solid/, "m:bar pos=top is a line above");
+      assert.match(details.barBottom, /border-bottom: 0\.06em solid/, "m:bar's default is a line below");
+      assert.deepEqual(details.borderSides, ["solid", "solid", "solid", "none"], "m:borderBox without its left side");
+      assert.match(details.strike, /linear-gradient/, "m:strikeH strikes the box");
+      assert.ok(details.display, "the display equation is drawn");
+      assert.equal(details.display.html,
+        "<span class=\"ld-math-para\"><math displaystyle=\"true\"><mi>E</mi><mo>=</mo><mi>m</mi><msup><mi>c</mi><mn>2</mn></msup></math>" +
+        "<br><math displaystyle=\"true\"><mi>F</mi><mo>=</mo><mi>m</mi><mi>a</mi></math></span>",
+        "an equation paragraph sets each equation on its own line, in display style");
+      assert.equal(details.display.align, "center", "Word centres an equation paragraph that names no alignment");
+      assert.equal(details.linkedInLink, true, "an equation in a hyperlink stays in the link");
+      assert.match(details.colorStyle, /color: var\(--ldc-\d+, #c00000\)/, "a run's colour joins the page colours");
+      assert.equal(details.color, "rgb(192, 0, 0)");
+      assert.equal(details.broken, "broken: [Equation]", "a carrier without an equation keeps its marker");
+      assert.equal(details.placeholders, 0, "every placeholder is replaced");
+    });
+  });
+
+  test("a document without equations never fetches or runs the equation code", async () => {
+    await withHost({}, async (host) => {
+      const plain = await makePlainDocx();
+      assert.equal(plain.report.equations, 0);
+      await host.openDocument({ ...plain, fileName: "plain.docx" });
+      await openFixture(host, "headings.docx", { tab: 2 });
+      const mathRequests = () => host.requests.filter((url) => new URL(url).pathname === "/math.js").length;
+      assert.equal(mathRequests(), 0, "no request for math.js");
+      assert.equal(await host.page.evaluate(() => typeof window.LeanDocMath), "undefined", "no equation code in the page");
+      const { bytes, report } = await makeMathDocx();
+      await host.openDocument({ bytes, report, tab: 3, fileName: "equations.docx" });
+      await host.openDocument({ bytes, report, tab: 3, generation: 2, fileName: "equations.docx" });
+      assert.equal(mathRequests(), 1, "math.js is fetched once for the documents with equations");
+      assert.ok(await host.page.evaluate(() => document.querySelectorAll("#docBody math").length > 30));
+    });
+  });
+
+  // Word moves an equation that does not fit the rest of a page to the next
+  // one. Drawn after the pages were laid out, or as a one-line marker, it
+  // stayed on the first page and ran past its foot.
+  test("an equation takes its real height in page view, so the page break moves", async () => {
+    await withHost({}, async (host) => {
+      const { bytes, report } = await makeTallEquationDocx();
+      const rendered = await host.openDocument({ bytes, report, fileName: "tall-equation.docx" });
+      assert.equal(rendered.pages, 2);
+      const layout = await host.page.evaluate(() => {
+        const pages = Array.from(document.querySelectorAll("#docBody .docx-wrapper > section.docx"));
+        const math = Array.from(document.querySelectorAll("#docBody math")).find((node) => node.querySelector("mtable"));
+        const article = math.closest("article");
+        const after = Array.from(document.querySelectorAll("#docBody p")).find((p) => p.textContent.includes("The line after"));
+        const line = Array.from(document.querySelectorAll("#docBody p")).find((p) => p.textContent === "Filler line 1.");
+        const box = math.getBoundingClientRect();
+        const content = article.getBoundingClientRect();
+        return {
+          page: pages.indexOf(math.closest("section.docx")) + 1,
+          afterPage: pages.indexOf(after.closest("section.docx")) + 1,
+          height: box.height,
+          line: line.getBoundingClientRect().height,
+          inside: box.top >= content.top - 0.5 && box.bottom <= content.bottom + 0.5,
+          below: after.getBoundingClientRect().top >= box.bottom - 0.5
+        };
+      });
+      assert.ok(layout.height > layout.line * 5, `the equation is ${layout.height}px tall, a line ${layout.line}px`);
+      assert.equal(layout.page, 2, "the equation moves to the next page");
+      assert.equal(layout.inside, true, "the equation sits inside its page's text area");
+      assert.equal(layout.afterPage, 2);
+      assert.equal(layout.below, true, "the next line starts below the equation");
+    });
+  });
+
+  test("find and copy read an equation's characters", async () => {
+    await withHost({}, async (host) => {
+      const { bytes, report } = await makeMathDocx();
+      await host.openDocument({ bytes, report, fileName: "equations.docx" });
+      assert.equal(countFrom(await findCount(host, "E=mc2")), 1, "find matches across an equation's tokens");
+      assert.equal(countFrom(await findCount(host, "sinx")), 1);
+      const copied = await host.page.evaluate(() => {
+        const paragraph = Array.from(document.querySelectorAll("#docBody p")).find((p) => p.textContent.startsWith("sSubSup: "));
+        const range = document.createRange();
+        range.selectNodeContents(paragraph);
+        const selection = window.getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
+        const data = new DataTransfer();
+        document.dispatchEvent(new ClipboardEvent("copy", { clipboardData: data, bubbles: true, cancelable: true }));
+        const inside = document.createRange();
+        inside.selectNodeContents(paragraph.querySelector("msubsup"));
+        selection.removeAllRanges();
+        selection.addRange(inside);
+        const part = new DataTransfer();
+        document.dispatchEvent(new ClipboardEvent("copy", { clipboardData: part, bubbles: true, cancelable: true }));
+        const display = document.createRange();
+        display.setStartBefore(Array.from(document.querySelectorAll("#docBody p")).find((p) => p.textContent.startsWith("runs: ")));
+        display.setEndAfter(Array.from(document.querySelectorAll("#docBody p")).find((p) => p.textContent.startsWith("E=mc2")));
+        selection.removeAllRanges();
+        selection.addRange(display);
+        const lines = new DataTransfer();
+        document.dispatchEvent(new ClipboardEvent("copy", { clipboardData: lines, bubbles: true, cancelable: true }));
+        selection.removeAllRanges();
+        return { whole: data.getData("text/plain"), html: data.getData("text/html"), part: part.getData("text/plain"),
+          lines: lines.getData("text/plain") };
+      });
+      assert.equal(copied.whole, "sSubSup: xi2", "a selected paragraph copies the equation's characters, not one line per token");
+      assert.match(copied.html, /<math>/, "the rich copy keeps the MathML");
+      assert.equal(copied.part, "xi2");
+      assert.equal(copied.lines, "runs: ab12.5+\u0393\u211dif text\ncolor: y\nE=mc2\nF=ma",
+        "paragraphs and an equation paragraph's lines copy on lines of their own");
+    });
+  });
+
+  test("equations are drawn in reading view and follow every theme's page colours", async () => {
+    await withHost({}, async (host) => {
+      const { bytes, report } = await makeMathDocx();
+      await host.openDocument({ bytes, report, fileName: "equations.docx" });
+      const pageCount = await host.page.evaluate(() => document.querySelectorAll("#docBody article math").length);
+      await switchView(host, "reading");
+      const reading = await host.page.evaluate(() => ({
+        maths: document.querySelectorAll("#docBody math").length,
+        placeholders: document.querySelectorAll("[id^=\"ld-math-\"]").length
+      }));
+      assert.equal(reading.maths, pageCount, "reading view draws the same equations");
+      assert.equal(reading.placeholders, 0);
+      for (const theme of ["system", "light", "dark", "dim", "dusk"]) {
+        await host.send({ type: "theme", theme, view: "reading", pageColor: "theme" });
+        const colors = await host.page.evaluate(() => {
+          const paragraph = (start) => Array.from(document.querySelectorAll("#docBody p")).find((p) => p.textContent.startsWith(start));
+          const plain = paragraph("sSup: ");
+          return {
+            text: getComputedStyle(plain).color,
+            math: getComputedStyle(plain.querySelector("mi")).color,
+            accent: getComputedStyle(paragraph("color: ").querySelector("mi")).color
+          };
+        });
+        assert.equal(colors.math, colors.text, `${theme}: an equation takes the text colour`);
+        assert.ok(contrastOf(colors.accent, await host.page.evaluate(() =>
+          getComputedStyle(document.querySelector("#docBody section.docx")).backgroundColor)) >= 3, `${theme}: a coloured equation stays readable (${colors.accent})`);
+      }
+    });
+  });
+
+  // The core hands over only what the reader can draw, but a carrier the
+  // page still cannot draw (no equation in it, or too large) keeps its
+  // marker, and the fidelity bar counts it, so the bar stays true.
+  test("an equation the page cannot draw keeps its marker and is counted in the fidelity bar", async () => {
+    await withHost({}, async (host) => {
+      const { bytes, report } = await makeUndrawableDocx();
+      await host.openDocument({ bytes, report, fileName: "undrawable.docx" });
+      const result = await host.page.evaluate(() => ({
+        maths: Array.from(document.querySelectorAll("#docBody math")).map((math) => math.textContent),
+        markers: (document.getElementById("docBody").textContent.match(/\[Equation\]/g) || []).length,
+        bar: document.getElementById("fidelityBar").hidden ? "" : document.getElementById("fidelityText").textContent
+      }));
+      assert.deepEqual(result.maths, ["y=1"], "the drawable equation is drawn");
+      assert.equal(result.markers, 2, "the other two keep their markers");
+      assert.equal(result.bar, "This document contains 2 equations that LeanDoc does not display.");
+    });
+  });
+
+  // Carrier numbers restart in every part, and a header repeats on each of
+  // its pages: a marker counts once per part, not once per number.
+  test("markers left in two different headers count once each", async () => {
+    await withHost({}, async (host) => {
+      const { bytes, report } = await makeTwoHeadersDocx();
+      const rendered = await host.openDocument({ bytes, report, fileName: "two-headers.docx" });
+      assert.ok(rendered.pages >= 3, `${rendered.pages} pages`);
+      const result = await host.page.evaluate(() => ({
+        headers: Array.from(document.querySelectorAll("#docBody section.docx > header")).map((node) => node.textContent),
+        bar: document.getElementById("fidelityBar").hidden ? "" : document.getElementById("fidelityText").textContent
+      }));
+      assert.ok(result.headers.some((text) => text.includes("first header")) &&
+        result.headers.some((text) => text.includes("second header")), JSON.stringify(result.headers));
+      assert.equal(result.bar, "This document contains 2 equations that LeanDoc does not display.");
+    });
+  });
+
+  test("a carrier number written inside an equation, or twice, draws only the carrier's own equation", async () => {
+    await withHost({}, async (host) => {
+      const { bytes, report } = await makeHijackedDocx();
+      await host.openDocument({ bytes, report, fileName: "hijacked.docx" });
+      const result = await host.page.evaluate(() => ({
+        maths: Array.from(document.querySelectorAll("#docBody math")).map((math) => math.textContent),
+        text: document.getElementById("docBody").textContent
+      }));
+      assert.deepEqual(result.maths, ["x2y1z", "x2y1z", "w=3"],
+        "both runs numbered 0 draw the first carrier's equation, and carrier 1 its own");
+      assert.ok(!result.text.includes("HIDDEN"), "a second carrier with the same number never shows");
+      assert.ok(!result.text.includes("[Equation]"));
+    });
+  });
+
+  // math.js throws for every document: each equation keeps its marker, and
+  // the document renders all the same.
+  test("a failure in the equation code leaves the markers and renders the document", async () => {
+    const broken = stageAssets();
+    writeFileSync(path.join(broken, "math.js"),
+      "window.LeanDocMath = { prepare: function () { throw new Error(\"broken\"); }, place: function () {}, selectionText: function () { return null; } };\n");
+    const host = await FakeHost.open(browser, broken, {});
+    try {
+      const { bytes, report } = await makeMathDocx();
+      const rendered = await host.openDocument({ bytes, report, fileName: "equations.docx" });
+      assert.ok(rendered.pages >= 1);
+      const result = await host.page.evaluate(() => ({
+        maths: document.querySelectorAll("#docBody math").length,
+        markers: (document.getElementById("docBody").textContent.match(/\[Equation\]/g) || []).length,
+        state: document.documentElement.dataset.renderState
+      }));
+      assert.equal(result.state, "ready");
+      assert.equal(result.maths, 0);
+      assert.ok(result.markers >= 30, `${result.markers} markers`);
+      const bar = await host.page.evaluate(() => document.getElementById("fidelityText").textContent);
+      assert.match(bar, new RegExp(`${result.markers} equations that LeanDoc does not display`),
+        "the fidelity bar counts every marker");
+      await assertClean(host);
+    } finally {
+      await host.close();
+      rmSync(broken, { recursive: true, force: true });
+    }
   });
 });
 
