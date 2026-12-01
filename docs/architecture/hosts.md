@@ -117,9 +117,9 @@ menu).
 
 | Host | Where | What |
 | --- | --- | --- |
-| Windows | `HKCU\Software\LeanDoc` | `Theme`, `View`, `PageColor`, `Recent` (up to 10); `UpdateCheck` (DWORD), `UpdateCheckLast` (QWORD), `UpdateDismissed` (none in a Store install) |
-| Linux | `$XDG_CONFIG_HOME/leandoc/settings.ini`, groups `[Reader]` and `[Updates]` | `[Reader]`: `Theme`, `View`, `PageColor`, `Recent` (up to 10); `[Updates]`: `Check`, `LastCheck`, `Dismissed` |
-| macOS | `NSUserDefaults` | `LeanDocTheme`, `LeanDocView`, `LeanDocPageColor`, `LeanDocRecent` (up to 10); `LeanDocUpdateCheck`, `LeanDocUpdateCheckLast`, `LeanDocUpdateDismissed` |
+| Windows | `HKCU\Software\LeanDoc` | `Theme`, `View`, `PageColor`, `Recent` (up to 10); `UpdateCheck` (DWORD), `UpdateCheckLast` (QWORD), `UpdateDismissed` (none in a Store install); `FirstRunShown` (DWORD) |
+| Linux | `$XDG_CONFIG_HOME/leandoc/settings.ini`, groups `[Reader]`, `[Updates]` and `[FirstRun]` | `[Reader]`: `Theme`, `View`, `PageColor`, `Recent` (up to 10); `[Updates]`: `Check`, `LastCheck`, `Dismissed`; `[FirstRun]`: `Shown` |
+| macOS | `NSUserDefaults` | `LeanDocTheme`, `LeanDocView`, `LeanDocPageColor`, `LeanDocRecent` (up to 10); `LeanDocUpdateCheck`, `LeanDocUpdateCheckLast`, `LeanDocUpdateDismissed`; `LeanDocFirstRunShown` |
 
 `Theme` is `system`, `light`, `dark`, `dim`, or `dusk`; anything else reads
 as `system`. The names, the theme order, and each theme's window background
@@ -139,6 +139,47 @@ sets only its own keys. The last check is in
 seconds since 1970, saved before the request is sent; the dismissed value is
 the one version the user dismissed. The rules are in
 [update-check.md](../update-check.md).
+
+## First run and the default app
+
+`src/core/FirstRun.h` decides, and `tests/hosts/HostLogicTests.cpp` tests it.
+
+- When the first page is shown (the first `rendered`, or the empty page),
+  a host that has not recorded its first run records it (`FirstRunShown`,
+  `[FirstRun] Shown`, `LeanDocFirstRunShown`, written alone) and, if there is
+  anything to ask, sends `firstRun {updateCheck, defaultApp}` once. Every
+  user sees the panel in one launch only, answered or not; users of an
+  earlier version see it once after upgrading.
+- `updateCheck` is offered where the update check exists (not in a Store
+  install). `defaultApp` is offered only on Windows, only for the registered
+  copy (the per-user install: `HKCU\Software\RegisteredApplications\LeanDoc`
+  is `Software\LeanDoc\Capabilities` and `HKCU\Software\LeanDoc\ExecutablePath`
+  is this executable; or the Store package), and only when `.docx` does not
+  already open it (`AssocQueryStringW(ASSOCSTR_PROGID)` is `LeanDoc.Document`,
+  or a Store ProgID whose `Application\AppUserModelID` is this package's).
+- The reader shows one panel under the toolbar, in the page's flow, so it
+  never covers the document, and never moves the focus. Save posts
+  `setUpdateCheck {enabled: true}` when that box is ticked and
+  `openDefaultApps` when that one is, then `firstRunAnswer {choice: "save"}`.
+  "Not now" (`later`) and "Don't ask again" (`never`) only post the answer:
+  after any of the three the panel does not come back, so the two behave the
+  same, as the brief has it; the owner may drop one or give "Not now" a later
+  reminder.
+- `host` carries `defaultApp: {available: true}` on a registered Windows
+  copy, and the settings panel then shows "Make LeanDoc the default for Word
+  documents", which posts `openDefaultApps`. The host opens
+  `ms-settings:defaultapps?registeredAppUser=LeanDoc` for the per-user
+  install or `ms-settings:defaultapps?registeredAUMID=<AUMID>` for the Store
+  package (`GetCurrentApplicationUserModelId`). LeanDoc never changes a
+  default itself.
+- Linux and macOS have no default app part and no button: neither has a
+  simple, safe page to send the user to for one file type, and setting the
+  default directly (`xdg-mime default`, `LSSetDefaultRoleHandlerForContentType`)
+  would change it for the user.
+- In test mode (a smoke test or any test hook) the panel never appears and
+  nothing is recorded, unless `--first-run-store` names a test store; a smoke
+  test never shows it. So it is not in test hook runs, `--exit-after-render`
+  runs, or screenshots.
 
 ## Links and open in editor
 
@@ -244,6 +285,7 @@ All three hosts accept these flags; each does nothing unless given.
 | `--update-check-url=URL` | The update check asks URL instead of GitHub. Only `http://127.0.0.1:PORT/PATH` is accepted: the Linux host refuses to start with anything else, and the Windows and macOS hosts ignore it. With `--trace-timing`, the hosts print `update-check-started` and `update-check-finished` (`found`). |
 | `--update-check-now=SECONDS` | The update check reads the clock as SECONDS since 1970, so a test can step through days. |
 | `--update-check-store=VALUE` | The update values live in a test store: `HKCU\Software\LeanDoc-tests\VALUE` on Windows, the defaults suite VALUE on macOS (1 to 64 of `A-Z a-z 0-9 . _ -`, never the app's bundle identifier), and on Linux the key file at the absolute path VALUE, group `[Updates]`. |
+| `--first-run-store=VALUE` | The first-run record lives in a test store with the same rules (Linux group `[FirstRun]`), and a test-mode launch shows the first-run panel if that store has not recorded it. |
 
 A smoke test or any test hook (these, and `--test-script` on Linux) puts a
 launch in test mode: the update values are never read from or written to

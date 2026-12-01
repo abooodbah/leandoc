@@ -172,7 +172,11 @@ and to Default Apps for `.docx`, `.dotx`, `.docm`, `.dotm`, `.doc`, `.rtf`, and
 `.odt`. LeanDoc shows the first four as pages; `.doc`, `.rtf`, and `.odt` open to
 a page with the button to your editor. It makes LeanDoc the default only for a
 type that has no default app yet. It never changes a default you or your
-organisation already chose.
+organisation already chose. In the installed copy (and the Store edition),
+Settings holds a button, "Make LeanDoc the default for Word documents", that
+opens the Default Apps page of Windows Settings at LeanDoc, where you choose;
+LeanDoc does not change the default itself. A portable, Scoop, or Chocolatey
+copy, which Windows does not list there, has no such button.
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\installer\install.ps1 -ValidateOnly
@@ -245,6 +249,14 @@ The settings button (Ctrl+/ or F1) holds the theme, the view, the page
 colour, the zoom, the list of every keyboard shortcut, LeanDoc's version
 number, and the update check, which is off unless you turn it on
 ([Privacy](#privacy)).
+
+The first time LeanDoc shows a page, one small panel under the toolbar asks
+two things: whether to check for a new version once a day (unticked), and,
+on Windows, for an installed copy that is not yet the default for `.docx`,
+whether to open Windows Settings to make it the default. Save applies what
+you ticked; "Not now" and "Don't ask again" close it and apply nothing. It
+appears in one launch only, answered or not, never covers the document or
+takes the focus, and the Store edition asks only the second question.
 
 `.doc`, password-protected documents, `.rtf`, `.odt`, and files that are not
 Word documents get a plain page that says what the file is, with the

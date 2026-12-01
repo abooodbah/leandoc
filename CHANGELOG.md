@@ -17,6 +17,14 @@ versioning.
   command that updates it. Being offline or rate limited shows nothing.
   Nothing is downloaded or installed. The Microsoft Store edition has no
   update check. [docs/update-check.md](docs/update-check.md) describes it.
+- On Windows, Settings has a button, "Make LeanDoc the default for Word
+  documents", in the installed copy and the Store edition. It opens the
+  Default Apps page of Windows Settings at LeanDoc; LeanDoc does not change
+  the default itself.
+- A first-run panel under the toolbar asks, once, whether to turn on the
+  update check and, on Windows for an installed copy that is not yet the
+  default for `.docx`, whether to open that Settings page. It never covers
+  the document or takes the focus, and it does not appear in test runs.
 
 ### Changed
 
