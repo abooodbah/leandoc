@@ -1581,12 +1581,24 @@ bool FileExists(const std::wstring& path) {
 // the system's proxy settings (a PAC or WPAD setup may make Windows fetch
 // the proxy script). WinHTTP is delay-loaded (cmake/Hosts.cmake), so
 // winhttp.dll is loaded only when a check runs. Returns the body of a 200
-// answer read within 30 s in all, or nothing.
+// answer read before the deadline, or nothing.
 std::optional<std::string> RequestLatestRelease(const std::optional<update::LocalEndpoint>& endpoint) {
-    // The 30 s limit is for the whole request: WinHTTP's timeouts are for
-    // each step, so the response wait is capped and the read loop below
-    // checks the clock.
+    // winhttp.dll is loaded from System32 only, before the first WinHTTP
+    // call, so a copy beside LeanDoc.exe is never used, and a failure is no
+    // answer rather than the delay-load helper's exception ending the app.
+    if (LoadLibraryExW(L"winhttp.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32) == nullptr) {
+        return std::nullopt;
+    }
+    // The 30 s deadline: WinHTTP's limits are for each step, so name
+    // resolution, connecting, sending and the wait for the response each get
+    // the time left when the request is sent, and the read loop checks the
+    // clock. The thread can therefore outlive the deadline, but no answer
+    // read after it is used.
     const ULONGLONG deadline = GetTickCount64() + update::kTimeoutSeconds * 1000ULL;
+    const auto timeLeft = [deadline]() {
+        const ULONGLONG now = GetTickCount64();
+        return now >= deadline ? 1 : static_cast<int>(deadline - now);
+    };
     const bool secure = !endpoint;
     const std::wstring host = secure ? Utf8ToWide(update::kHost) : L"127.0.0.1";
     const INTERNET_PORT port =
@@ -1613,7 +1625,9 @@ std::optional<std::string> RequestLatestRelease(const std::optional<update::Loca
         // Never offer the user's Windows credentials, to a server or a proxy.
         DWORD logon = WINHTTP_AUTOLOGON_SECURITY_LEVEL_HIGH;
         WinHttpSetOption(request, WINHTTP_OPTION_AUTOLOGON_POLICY, &logon, sizeof(logon));
-        DWORD responseTimeout = update::kTimeoutSeconds * 1000;
+        const int left = timeLeft();
+        WinHttpSetTimeouts(request, left, left, left, left);
+        DWORD responseTimeout = static_cast<DWORD>(left);
         WinHttpSetOption(request, WINHTTP_OPTION_RECEIVE_RESPONSE_TIMEOUT, &responseTimeout,
                          sizeof(responseTimeout));
         const std::wstring accept = L"Accept: " + Utf8ToWide(update::kAccept) + L"\r\n";
