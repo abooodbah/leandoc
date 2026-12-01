@@ -50,6 +50,8 @@ from leandoc_driver import RUN_TAG, Build, Session, wait_for_no_leftovers  # noq
 
 ROOT = Path(__file__).resolve().parents[2]
 SMOKE = ROOT / "tests" / "hosts" / "fixtures" / "smoke.docx"
+# A document whose first page takes long enough to tick the box before it.
+SLOW = ROOT / "tests" / "fixtures" / "features" / "long-300-pages.docx"
 DAY = 24 * 60 * 60
 START = 1764547200  # 2025-12-01 00:00 UTC
 failures: list[str] = []
@@ -211,6 +213,15 @@ def opened_lines(log: Path, wait: float = 10.0) -> list[str]:
     return log.read_text().splitlines() if log.exists() else []
 
 
+def refused_launch(build, env, flag):
+    """The exit code of a launch that must refuse its flag, or None if it ran on."""
+    try:
+        return subprocess.run([str(build.binary), flag, str(SMOKE)], env=env, capture_output=True,
+                              timeout=30).returncode
+    except subprocess.TimeoutExpired:
+        return None
+
+
 def settled(app, seconds=1.5):
     """Lets a check that started finish before the window is read."""
     deadline = time.monotonic() + 10
@@ -350,6 +361,38 @@ def main() -> int:
                 check(not notice(app)["shown"], "a dismissed version is not shown again")
                 app.quit()
             check(len(server.requests) == 3, "the next day checks again")
+
+            # 3c. Ticked before the first page: the check still waits for it.
+            early = Path(folder) / "early-store.ini"
+            early.write_text("[Updates]\nCheck=false\n", encoding="utf-8")
+            with launch(build, config, server.port, START + 3 * DAY // 2, documents=(SLOW,), store=early) as app:
+                app.js("const box = document.getElementById('settingsUpdateCheck'); box.checked = true;"
+                       " box.dispatchEvent(new Event('change')); return true;")
+                ticked_first = "rendered" not in app.timings
+                app.wait_render()
+                started = app.wait_timing("update-check-started", timeout=15)
+                rendered = app.timings["rendered"][0]
+                app.quit()
+            check(ticked_first, "the box was ticked before the first page")
+            check(started[0] >= rendered[0],
+                  f"a box ticked before the first page still checks after it ({started[0]} ms, page {rendered[0]} ms)")
+
+            # 3d. Turned off in another process before the first page: no
+            # check, and the box shows what is saved.
+            server.release("v" + newer)
+            elsewhere = Path(folder) / "elsewhere-store.ini"
+            elsewhere.write_text("[Updates]\nCheck=true\nLastCheck=0\n", encoding="utf-8")
+            before = len(server.requests)
+            with launch(build, config, server.port, START + 3 * DAY // 2, documents=(SLOW,), store=elsewhere) as app:
+                elsewhere.write_text("[Updates]\nCheck=false\nLastCheck=0\n", encoding="utf-8")
+                changed_first = "rendered" not in app.timings
+                app.wait_render()
+                settled(app)
+                ticked = app.js("return document.getElementById('settingsUpdateCheck').checked;")
+                app.quit()
+            check(changed_first, "the other process turned the check off before the first page")
+            check(len(server.requests) == before, "the check read again before deciding makes no request")
+            check(not ticked, "and the box shows the check off, as saved")
 
             # 5. Answers that show nothing, each on a new day.
             cases = [
@@ -524,10 +567,13 @@ def main() -> int:
             # file that is not a key file is never written over.
             user_file = config / "leandoc" / "settings.ini"
             before_user = user_file.read_bytes()
-            refused = subprocess.run([str(build.binary), f"--update-check-store={user_file}", str(SMOKE)],
-                                     env=env, capture_output=True, timeout=30)
-            check(refused.returncode == 2 and user_file.read_bytes() == before_user,
-                  f"the user's settings.ini is refused as a test store ({refused.returncode})")
+            code = refused_launch(build, env, f"--update-check-store={user_file}")
+            check(code == 2 and user_file.read_bytes() == before_user,
+                  f"the user's settings.ini is refused as a test store ({code})")
+            linked = Path(folder) / "hard-link.ini"
+            os.link(user_file, linked)
+            code = refused_launch(build, env, f"--update-check-store={linked}")
+            check(code == 2 and user_file.read_bytes() == before_user, f"a hard link to it is refused too ({code})")
             garbage = Path(folder) / "not-a-key-file.ini"
             # (A NUL first would end the line for GKeyFile, which would then
             # read an empty key file; this line is no group, key or comment.)
@@ -538,7 +584,9 @@ def main() -> int:
                 app.js("const box = document.getElementById('settingsUpdateCheck'); box.checked = true;"
                        " box.dispatchEvent(new Event('change')); return true;")
                 time.sleep(2)
+                garbage_ticked = app.js("return document.getElementById('settingsUpdateCheck').checked;")
                 app.quit()
+            check(not garbage_ticked, "a choice that could not be saved does not stay shown: the box is off, as the next launch will be")
             check(garbage.read_bytes() == b"this is not a key file\n\x00\x01\n",
                   "a store file that is not a key file is not written over")
             check(len(server.requests) == before, "and, as the time could not be saved, no check is made")
@@ -565,6 +613,21 @@ def main() -> int:
                     locked.chmod(0o755)
                 check(len(server.requests) == before,
                       f"a store that cannot be written makes no request ({len(server.requests) - before})")
+                # Unticking there does not stick either: the box shows the
+                # saved choice, which the next launch will use.
+                locked.chmod(0o555)
+                try:
+                    with launch(build, config, server.port, START + 60 * DAY, store=locked_store) as app:
+                        app.wait_render()
+                        app.js("const box = document.getElementById('settingsUpdateCheck'); box.checked = false;"
+                               " box.dispatchEvent(new Event('change')); return true;")
+                        time.sleep(2)
+                        locked_ticked = app.js("return document.getElementById('settingsUpdateCheck').checked;")
+                        app.quit()
+                finally:
+                    locked.chmod(0o755)
+                check(locked_ticked and "Check=true" in store_text(locked_store),
+                      "unticking a read-only store does not stick, and the box shows it is still on")
 
             # 8d. No test hook, two processes sharing the user's settings: a
             # running LeanDoc that saves its other settings must not write its

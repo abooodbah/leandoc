@@ -82,6 +82,13 @@ function Test-StaticInvariants {
     Assert-Match $app 'ShellExecuteW\(window_, L"open", wide\.c_str\(\), nullptr' 'Links must use ShellExecuteW directly, never a command shell.'
     Assert-Match $app 'LeanDoc opens web and email links only' 'Only web and mail links may open.'
     Assert-Match $app 'PostWebMessageAsJson' 'Host messages must arrive through chrome.webview.'
+    # The optional update check (docs/update-check.md): after the first page,
+    # with no credentials, no cookie and no redirect, and a message that
+    # carries nothing.
+    Assert-Match $app '(?s)void LeanDocApp::MaybeCheckForUpdate\(\) \{\s*if \(!updateRules_\.mayCheck[^{]*!updateEnabled_[^{]*!firstPageShown_' 'The update check must wait for the first page and the setting.'
+    Assert-Match $app 'WINHTTP_AUTOLOGON_SECURITY_LEVEL_HIGH' 'The update check must never offer Windows credentials.'
+    Assert-Match $app 'WINHTTP_DISABLE_COOKIES \| WINHTTP_DISABLE_REDIRECTS' 'The update check must send no cookie and follow no redirect.'
+    Assert-Match $app 'PostMessageW\(window, kUpdateFinishedMessage, 0, 0\)' 'The update message must carry nothing.'
     Write-TestPass 'WebView2 origin, package, navigation, permission, download, and link guards'
 
     Assert-Match $main 'CommandLineToArgvW' 'Windows command lines must use the system parser.'

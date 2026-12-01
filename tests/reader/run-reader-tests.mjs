@@ -960,8 +960,8 @@ describe("version and update check in the reader", () => {
       assert.equal(await host.page.isHidden("#updateOpen"), true, "no button");
       assert.equal(await host.page.textContent("#updateCommandText"), "winget upgrade abooodbah.LeanDoc");
       assert.equal(await host.page.textContent("#updateCommandNote"),
-        "新しいバージョンがパッケージ マネージャーに届くまで数日かかることがあります。",
-        "the line stays true while the package manager lags behind GitHub");
+        "パッケージ マネージャーにはまだ新しいバージョンがない場合があります。",
+        "the line stays true however long the package manager lags behind GitHub");
       assert.equal(await host.page.textContent("#updateText"), "バージョン 0.10.0 が公開されています。");
       const names = await host.page.evaluate(() => ({
         bar: document.getElementById("updateBar").getAttribute("aria-label"),
