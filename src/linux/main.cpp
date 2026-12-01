@@ -74,6 +74,15 @@ bool ParseArguments(int argc, char** argv, ApplicationState* state, bool* showHe
             }
             continue;
         }
+        if (!afterSeparator && argument.rfind(leandoc::update::kTestStoreFlag, 0) == 0) {
+            state->options.updateStore =
+                leandoc::update::ParseTestStoreFlag(argument, leandoc::update::TestStoreKind::Path);
+            if (!state->options.updateStore) {
+                std::cerr << "--update-check-store needs an absolute path.\n";
+                return false;
+            }
+            continue;
+        }
         if (!afterSeparator && argument.rfind(leandoc::update::kTestNowFlag, 0) == 0) {
             state->options.updateNow = leandoc::update::ParseTestNowFlag(argument);
             if (!state->options.updateNow) {

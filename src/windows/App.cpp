@@ -52,6 +52,9 @@ constexpr char kAppOriginUtf8[] = "https://app.leandoc.invalid/";
 constexpr char kPackagePrefix[] = "https://app.leandoc.invalid/pkg/";
 constexpr ULONGLONG kMaximumAssetBytes = 64ull * 1024ull * 1024ull;
 constexpr wchar_t kSettingsKey[] = L"Software\\LeanDoc";
+// The update check's test stores (--update-check-store), apart from the
+// user's settings.
+constexpr wchar_t kUpdateTestStoreRoot[] = L"Software\\LeanDoc-tests";
 constexpr wchar_t kDocxContentType[] =
     L"application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
@@ -235,6 +238,13 @@ LeanDocApp::LeanDocApp(LaunchOptions options)
       exitAfterRenderMs_(options.exitAfterRenderMs),
       updateEndpoint_(options.updateEndpoint),
       updateNow_(options.updateNow) {
+    // Test mode: a smoke test or any test hook (core/UpdateCheck.h).
+    const bool testHook = TimingEnabled() || exitAfterRenderMs_.has_value() || options.updateTestHook;
+    updateRules_ = update::RulesForLaunch(smokeTest_, testHook, updateEndpoint_.has_value(),
+                                          options.updateStore.has_value());
+    if (options.updateStore) {
+        updateStoreKey_ = std::wstring(kUpdateTestStoreRoot) + L"\\" + Utf8ToWide(*options.updateStore);
+    }
     const std::wstring overrideAssets = EnvironmentValue(L"LEANDOC_ASSETS_DIR");
     assetDirectory_ = overrideAssets.empty()
                           ? (std::filesystem::path(ExecutableDirectory()) / L"assets").wstring()
@@ -1373,7 +1383,11 @@ void LeanDocApp::HandleWebMessage(ICoreWebView2WebMessageReceivedEventArgs* argu
         if (update::CheckAvailable(installSource_) && found != message->end() &&
             found->second.kind == host_json::Value::Kind::Bool) {
             updateEnabled_ = found->second.boolean;
-            SaveSettings();
+            if (!updateEnabled_) {
+                // Turned off: nothing found earlier is kept or shown.
+                updateFound_.reset();
+            }
+            SaveUpdateValues();
             MaybeCheckForUpdate();
         }
     } else if (*type == "openRelease") {
@@ -1668,18 +1682,19 @@ void LeanDocApp::DetectInstallSource() {
 }
 
 void LeanDocApp::SendUpdate() {
-    if (updateFound_ && update::VersionString(*updateFound_) != updateDismissed_) {
+    if (update::ShowsNotice(updateEnabled_, updateFound_, updateDismissed_)) {
         PostJson(update::UpdateMessageJson(*updateFound_, installSource_));
     }
 }
 
 // At most one request a day, and only when the user turned the check on,
-// after the first page is shown, never in a smoke test or a Store install.
+// after the first page is shown, never in a smoke test or a Store install,
+// and with another test hook only against a test address.
 // The time is saved before the request starts, so a failed or slow check
 // still counts. The request runs on its own thread; the answer comes back
 // to the window as kUpdateFinishedMessage.
 void LeanDocApp::MaybeCheckForUpdate() {
-    if (smokeTest_ || !update::CheckAvailable(installSource_) || !updateEnabled_ ||
+    if (!updateRules_.mayCheck || !update::CheckAvailable(installSource_) || !updateEnabled_ ||
         !firstPageShown_ || updateStarted_ || window_ == nullptr) {
         return;
     }
@@ -1689,7 +1704,7 @@ void LeanDocApp::MaybeCheckForUpdate() {
     }
     updateStarted_ = true;
     updateLastCheck_ = now;
-    SaveSettings();
+    SaveUpdateValues();
     TraceTiming("update-check-started");
     const HWND window = window_;
     const std::optional<update::LocalEndpoint> endpoint = updateEndpoint_;
@@ -1709,7 +1724,8 @@ void LeanDocApp::FinishUpdateCheck(const std::string* body) {
         body != nullptr && current ? update::NewerRelease(*body, *current) : std::nullopt;
     TraceTiming("update-check-finished",
                 "found=" + (found ? update::VersionString(*found) : std::string("none")));
-    if (!found) {
+    // A check the user turned off while it was in flight keeps nothing.
+    if (!found || !updateEnabled_) {
         return;
     }
     updateFound_ = found;
@@ -1732,7 +1748,7 @@ void LeanDocApp::DismissUpdate(const std::string& version) {
         update::VersionString(*asked) == update::VersionString(*updateFound_)) {
         updateDismissed_ = update::VersionString(*updateFound_);
         updateFound_.reset();
-        SaveSettings();
+        SaveUpdateValues();
     }
 }
 
@@ -1758,23 +1774,10 @@ void LeanDocApp::LoadSettings() {
                      &bytes) == ERROR_SUCCESS) {
         language_ = settings::ParseLanguage(WideToUtf8(value));
     }
-    // The update check is off unless UpdateCheck is 1.
-    DWORD enabled = 0;
-    DWORD enabledBytes = sizeof(enabled);
-    updateEnabled_ = RegGetValueW(HKEY_CURRENT_USER, kSettingsKey, L"UpdateCheck", RRF_RT_REG_DWORD,
-                                  nullptr, &enabled, &enabledBytes) == ERROR_SUCCESS &&
-                     enabled == 1;
-    ULONGLONG last = 0;
-    DWORD lastBytes = sizeof(last);
-    if (RegGetValueW(HKEY_CURRENT_USER, kSettingsKey, L"UpdateCheckLast", RRF_RT_REG_QWORD, nullptr,
-                     &last, &lastBytes) == ERROR_SUCCESS && last <= static_cast<ULONGLONG>(INT64_MAX)) {
-        updateLastCheck_ = static_cast<std::int64_t>(last);
-    }
-    bytes = sizeof(value);
-    if (RegGetValueW(HKEY_CURRENT_USER, kSettingsKey, L"UpdateDismissed", RRF_RT_REG_SZ, nullptr,
-                     value, &bytes) == ERROR_SUCCESS &&
-        update::ParseVersion(WideToUtf8(value))) {
-        updateDismissed_ = WideToUtf8(value);
+    if (updateRules_.values == update::UpdateValues::UserSettings) {
+        ReadUpdateValues(kSettingsKey);
+    } else if (updateRules_.values == update::UpdateValues::TestStore) {
+        ReadUpdateValues(updateStoreKey_);
     }
     // The smoke tests stand a choice in with LEANDOC_SMOKE_LANGUAGE; it is
     // never saved (SaveSettings does nothing in smoke mode).
@@ -1836,20 +1839,69 @@ void LeanDocApp::SaveSettings() const {
     multi.push_back(L'\0');
     RegSetValueExW(key, L"Recent", 0, REG_MULTI_SZ, reinterpret_cast<const BYTE*>(multi.data()),
                    static_cast<DWORD>(multi.size() * sizeof(wchar_t)));
-    // A Store install has no update check, so it writes none of its values.
-    if (update::CheckAvailable(installSource_)) {
-        const DWORD enabled = updateEnabled_ ? 1 : 0;
-        RegSetValueExW(key, L"UpdateCheck", 0, REG_DWORD, reinterpret_cast<const BYTE*>(&enabled),
-                       sizeof(enabled));
-        const ULONGLONG last = static_cast<ULONGLONG>(updateLastCheck_ > 0 ? updateLastCheck_ : 0);
-        RegSetValueExW(key, L"UpdateCheckLast", 0, REG_QWORD, reinterpret_cast<const BYTE*>(&last),
-                       sizeof(last));
-        const std::wstring dismissed = Utf8ToWide(updateDismissed_);
-        RegSetValueExW(key, L"UpdateDismissed", 0, REG_SZ,
-                       reinterpret_cast<const BYTE*>(dismissed.c_str()),
-                       static_cast<DWORD>((dismissed.size() + 1) * sizeof(wchar_t)));
+    // A Store install has no update check, so it writes none of its values,
+    // and a test-mode launch never writes them here.
+    if (updateRules_.values == update::UpdateValues::UserSettings) {
+        WriteUpdateValues(key);
     }
     RegCloseKey(key);
+}
+
+// The update check is off unless UpdateCheck is 1.
+void LeanDocApp::ReadUpdateValues(const std::wstring& keyPath) {
+    DWORD enabled = 0;
+    DWORD enabledBytes = sizeof(enabled);
+    updateEnabled_ = RegGetValueW(HKEY_CURRENT_USER, keyPath.c_str(), L"UpdateCheck", RRF_RT_REG_DWORD,
+                                  nullptr, &enabled, &enabledBytes) == ERROR_SUCCESS &&
+                     enabled == 1;
+    ULONGLONG last = 0;
+    DWORD lastBytes = sizeof(last);
+    if (RegGetValueW(HKEY_CURRENT_USER, keyPath.c_str(), L"UpdateCheckLast", RRF_RT_REG_QWORD, nullptr,
+                     &last, &lastBytes) == ERROR_SUCCESS && last <= static_cast<ULONGLONG>(INT64_MAX)) {
+        updateLastCheck_ = static_cast<std::int64_t>(last);
+    }
+    wchar_t value[32] = {};
+    DWORD bytes = sizeof(value);
+    if (RegGetValueW(HKEY_CURRENT_USER, keyPath.c_str(), L"UpdateDismissed", RRF_RT_REG_SZ, nullptr,
+                     value, &bytes) == ERROR_SUCCESS &&
+        update::ParseVersion(WideToUtf8(value))) {
+        updateDismissed_ = WideToUtf8(value);
+    }
+}
+
+void LeanDocApp::WriteUpdateValues(HKEY key) const {
+    if (!update::CheckAvailable(installSource_)) {
+        return;
+    }
+    const DWORD enabled = updateEnabled_ ? 1 : 0;
+    RegSetValueExW(key, L"UpdateCheck", 0, REG_DWORD, reinterpret_cast<const BYTE*>(&enabled),
+                   sizeof(enabled));
+    const ULONGLONG last = static_cast<ULONGLONG>(updateLastCheck_ > 0 ? updateLastCheck_ : 0);
+    RegSetValueExW(key, L"UpdateCheckLast", 0, REG_QWORD, reinterpret_cast<const BYTE*>(&last),
+                   sizeof(last));
+    const std::wstring dismissed = Utf8ToWide(updateDismissed_);
+    RegSetValueExW(key, L"UpdateDismissed", 0, REG_SZ,
+                   reinterpret_cast<const BYTE*>(dismissed.c_str()),
+                   static_cast<DWORD>((dismissed.size() + 1) * sizeof(wchar_t)));
+}
+
+void LeanDocApp::SaveUpdateValues() const {
+    switch (updateRules_.values) {
+        case update::UpdateValues::UserSettings:
+            SaveSettings();
+            break;
+        case update::UpdateValues::TestStore: {
+            HKEY key = nullptr;
+            if (RegCreateKeyExW(HKEY_CURRENT_USER, updateStoreKey_.c_str(), 0, nullptr, 0, KEY_SET_VALUE,
+                                nullptr, &key, nullptr) == ERROR_SUCCESS) {
+                WriteUpdateValues(key);
+                RegCloseKey(key);
+            }
+            break;
+        }
+        case update::UpdateValues::Memory:
+            break;
+    }
 }
 
 const char* LeanDocApp::InterfaceLanguage() const {

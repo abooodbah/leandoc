@@ -253,6 +253,14 @@ inline bool IsPackagedResult(long result) {
     return result == 0 || result == 122;
 }
 
+// Whether the reader is shown a notice: only while the check is on, for a
+// version this launch found that the user has not dismissed. A check that
+// was turned off while its request was in flight keeps nothing, so `found`
+// is empty then.
+inline bool ShowsNotice(bool enabled, const std::optional<Version>& found, std::string_view dismissed) {
+    return enabled && found && VersionString(*found) != dismissed;
+}
+
 // The update message for the reader: the version, and the upgrade command
 // when the install source is known.
 inline std::string UpdateMessageJson(const Version& version, InstallSource source) {
@@ -307,8 +315,93 @@ inline std::optional<LocalEndpoint> ParseTestEndpoint(std::string_view url) {
 //                                                   instead of kUrl
 //   --update-check-now=SECONDS                     read the clock as this
 //                                                   time (seconds since 1970)
+//   --update-check-store=VALUE                     keep the update values in
+//                                                   this test store
 constexpr std::string_view kTestUrlFlag = "--update-check-url=";
 constexpr std::string_view kTestNowFlag = "--update-check-now=";
+constexpr std::string_view kTestStoreFlag = "--update-check-store=";
+
+// Where a launch keeps the update values (the setting, the time of the last
+// check, the dismissed version).
+enum class UpdateValues {
+    UserSettings,  // the user's own settings
+    TestStore,     // the store named by --update-check-store
+    Memory,        // nowhere: they start off and are forgotten on exit
+};
+
+struct LaunchRules {
+    bool mayCheck = false;
+    UpdateValues values = UpdateValues::UserSettings;
+};
+
+// A launch is in test mode when it is a smoke test or has any test hook:
+// --trace-timing, --exit-after-render, --test-script (Linux), or any
+// --update-check-* flag (`testHook` covers all of them). In test mode the
+// update values are never read from or written to the user's own settings:
+// they come from and go to --update-check-store when it is given, and stay
+// in memory otherwise. A check runs in test mode only when --update-check-url
+// names a test server on 127.0.0.1, and never in a smoke test, so a test
+// never reaches GitHub or moves the user's saved check time.
+inline LaunchRules RulesForLaunch(bool smokeTest, bool testHook, bool testAddress, bool testStore) {
+    const bool testMode = smokeTest || testHook || testAddress || testStore;
+    LaunchRules rules;
+    rules.mayCheck = !smokeTest && (!testMode || testAddress);
+    rules.values = !testMode   ? UpdateValues::UserSettings
+                   : testStore ? UpdateValues::TestStore
+                               : UpdateValues::Memory;
+    return rules;
+}
+
+// The value of --update-check-store. On Windows and macOS it is a name of 1
+// to 64 characters from A-Z a-z 0-9 . _ - (the key
+// HKCU\Software\LeanDoc-tests\<name> on Windows, a defaults suite on macOS,
+// which must not be `ownName`, the app's own bundle identifier). On Linux it
+// is an absolute path to a key file with an [Updates] group.
+enum class TestStoreKind { Name, Path };
+
+inline bool IsTestStoreName(std::string_view name, std::string_view ownName = {}) {
+    if (name.empty() || name.size() > 64 || name.find_first_not_of('.') == std::string_view::npos) {
+        return false;
+    }
+    for (const char character : name) {
+        const bool allowed = (character >= 'A' && character <= 'Z') ||
+                             (character >= 'a' && character <= 'z') ||
+                             (character >= '0' && character <= '9') || character == '.' ||
+                             character == '_' || character == '-';
+        if (!allowed) {
+            return false;
+        }
+    }
+    if (!ownName.empty() && name.size() == ownName.size()) {
+        bool same = true;
+        for (std::size_t index = 0; index < name.size(); ++index) {
+            same = same && LowerAscii(name[index]) == LowerAscii(ownName[index]);
+        }
+        if (same) {
+            return false;
+        }
+    }
+    return true;
+}
+
+inline std::optional<std::string> ParseTestStoreFlag(std::string_view argument, TestStoreKind kind,
+                                                     std::string_view ownName = {}) {
+    if (!StartsWith(argument, kTestStoreFlag)) {
+        return std::nullopt;
+    }
+    const std::string_view value = argument.substr(kTestStoreFlag.size());
+    if (kind == TestStoreKind::Path) {
+        if (value.size() < 2 || value.front() != '/' || value.size() > 4096 ||
+            value.find('\0') != std::string_view::npos) {
+            return std::nullopt;
+        }
+        return std::string(value);
+    }
+    if (!IsTestStoreName(value, ownName)) {
+        return std::nullopt;
+    }
+    return std::string(value);
+}
 
 inline std::optional<LocalEndpoint> ParseTestUrlFlag(std::string_view argument) {
     if (!StartsWith(argument, kTestUrlFlag)) {

@@ -236,6 +236,38 @@ bool DecodeAppPath(const char* uri, std::string& decodedPath) {
 }
 
 // Splits a GKeyFile list value on unescaped ';' and undoes "\;" and "\\".
+// The [Updates] group, in the user's settings.ini or in a test store. The
+// update check is off unless the file says true.
+void ReadUpdateValues(GKeyFile* file, bool* enabled, std::int64_t* last, std::string* dismissed) {
+    *enabled = g_key_file_get_boolean(file, "Updates", "Check", nullptr) == TRUE;
+    *last = g_key_file_get_int64(file, "Updates", "LastCheck", nullptr);
+    if (char* value = g_key_file_get_string(file, "Updates", "Dismissed", nullptr)) {
+        if (update::ParseVersion(value)) {
+            *dismissed = value;
+        }
+        g_free(value);
+    }
+}
+
+void WriteUpdateValues(GKeyFile* file, bool enabled, std::int64_t last, const std::string& dismissed) {
+    g_key_file_set_boolean(file, "Updates", "Check", enabled ? TRUE : FALSE);
+    g_key_file_set_int64(file, "Updates", "LastCheck", last);
+    g_key_file_set_string(file, "Updates", "Dismissed", dismissed.c_str());
+}
+
+// Writes a key file whole, creating its folder.
+void WriteKeyFile(GKeyFile* file, const std::filesystem::path& path) {
+    if (g_mkdir_with_parents(path.parent_path().c_str(), 0700) != 0) {
+        return;
+    }
+    gsize length = 0;
+    char* data = g_key_file_to_data(file, &length, nullptr);
+    if (data != nullptr) {
+        g_file_set_contents(path.c_str(), data, static_cast<gssize>(length), nullptr);
+        g_free(data);
+    }
+}
+
 std::vector<std::string> SplitKeyFileList(std::string_view raw) {
     std::vector<std::string> entries;
     std::string current;
@@ -375,12 +407,19 @@ LinuxApp::LinuxApp(
     GtkApplication* application, const HostOptions& options, int* smokeExitCode)
     : application_(application),
       assetRoot_(ResolveAssetRoot()),
+      updateStore_(options.updateStore),
       updateEndpoint_(options.updateEndpoint),
       updateNow_(options.updateNow),
       smokeTest_(options.smokeTest),
       exitAfterRenderMs_(options.exitAfterRenderMs),
       smokeExitCode_(smokeExitCode),
-      testScript_(options.testScript) {}
+      testScript_(options.testScript) {
+    // Test mode: a smoke test or any test hook (core/UpdateCheck.h).
+    const bool testHook = TimingEnabled() || exitAfterRenderMs_.has_value() || testScript_.has_value() ||
+                          updateEndpoint_.has_value() || updateNow_.has_value() || updateStore_.has_value();
+    updateRules_ = update::RulesForLaunch(smokeTest_, testHook, updateEndpoint_.has_value(),
+                                          updateStore_.has_value());
+}
 
 LinuxApp::~LinuxApp() {
     if (reloadTimer_ != 0) {
@@ -1054,7 +1093,11 @@ void LinuxApp::HandleMessage(JSCValue* message) {
     } else if (*type == "setUpdateCheck") {
         if (const auto enabled = BoolProperty(message, "enabled")) {
             updateEnabled_ = *enabled;
-            SaveSettings();
+            if (!updateEnabled_) {
+                // Turned off: nothing found earlier is kept or shown.
+                updateFound_.reset();
+            }
+            SaveUpdateValues();
             MaybeCheckForUpdate();
         }
     } else if (*type == "openRelease") {
@@ -1253,16 +1296,17 @@ std::int64_t LinuxApp::UpdateClock() const {
 }
 
 void LinuxApp::SendUpdate() {
-    if (updateFound_ && update::VersionString(*updateFound_) != updateDismissed_) {
+    if (update::ShowsNotice(updateEnabled_, updateFound_, updateDismissed_)) {
         SendJson(update::UpdateMessageJson(*updateFound_, update::InstallSource::Unknown));
     }
 }
 
 // At most one request a day, and only when the user turned the check on,
-// after the first page is shown, never in a smoke test. The time is saved
-// before the request starts, so a failed or slow check still counts.
+// after the first page is shown, never in a smoke test, and with another
+// test hook only against a test address. The time is saved before the
+// request starts, so a failed or slow check still counts.
 void LinuxApp::MaybeCheckForUpdate() {
-    if (smokeTest_ || !updateEnabled_ || !firstPageShown_ || updateStarted_) {
+    if (!updateRules_.mayCheck || !updateEnabled_ || !firstPageShown_ || updateStarted_) {
         return;
     }
     const std::int64_t now = UpdateClock();
@@ -1271,7 +1315,7 @@ void LinuxApp::MaybeCheckForUpdate() {
     }
     updateStarted_ = true;
     updateLastCheck_ = now;
-    SaveSettings();
+    SaveUpdateValues();
     if (TimingEnabled()) {
         TraceTiming("update-check-started");
     }
@@ -1358,7 +1402,8 @@ void LinuxApp::FinishUpdateCheck(const std::string* body) {
         TraceTiming("update-check-finished",
                     "found=" + (found ? update::VersionString(*found) : std::string("none")));
     }
-    if (!found) {
+    // A check the user turned off while it was in flight keeps nothing.
+    if (!found || !updateEnabled_) {
         return;
     }
     updateFound_ = found;
@@ -1386,13 +1431,20 @@ void LinuxApp::DismissUpdate(std::string_view version) {
     }
     updateDismissed_ = update::VersionString(*updateFound_);
     updateFound_.reset();
-    SaveSettings();
+    SaveUpdateValues();
 }
 
 void LinuxApp::LoadSettings() {
     const char* const* languages = g_get_language_names();
     systemLanguage_ = languages != nullptr && languages[0] != nullptr ? languages[0] : "";
     LoadSavedSettings();
+    if (updateRules_.values == update::UpdateValues::TestStore) {
+        GKeyFile* store = g_key_file_new();
+        if (g_key_file_load_from_file(store, updateStore_->c_str(), G_KEY_FILE_NONE, nullptr)) {
+            ReadUpdateValues(store, &updateEnabled_, &updateLastCheck_, &updateDismissed_);
+        }
+        g_key_file_unref(store);
+    }
     // The smoke tests stand a choice in with LEANDOC_SMOKE_LANGUAGE; it is
     // never saved (SaveSettings does nothing in smoke mode).
     if (smokeTest_) {
@@ -1425,14 +1477,8 @@ void LinuxApp::LoadSavedSettings() {
         language_ = settings::ParseLanguage(language);
         g_free(language);
     }
-    // The update check is off unless the file says true.
-    updateEnabled_ = g_key_file_get_boolean(settings, "Updates", "Check", nullptr) == TRUE;
-    updateLastCheck_ = g_key_file_get_int64(settings, "Updates", "LastCheck", nullptr);
-    if (char* dismissed = g_key_file_get_string(settings, "Updates", "Dismissed", nullptr)) {
-        if (update::ParseVersion(dismissed)) {
-            updateDismissed_ = dismissed;
-        }
-        g_free(dismissed);
+    if (updateRules_.values == update::UpdateValues::UserSettings) {
+        ReadUpdateValues(settings, &updateEnabled_, &updateLastCheck_, &updateDismissed_);
     }
     // Recent paths are stored as file URIs, which are ASCII whatever the
     // file name bytes. Older settings stored plain paths; both are read.
@@ -1459,15 +1505,16 @@ void LinuxApp::LoadSavedSettings() {
     g_key_file_unref(settings);
 }
 
+// Loads the file first and sets only LeanDoc's own keys, so a group this
+// launch does not write (the [Updates] group in test mode, or anything
+// another version wrote) stays as it was.
 void LinuxApp::SaveSettings() const {
     if (smokeTest_) {
         return;
     }
     const auto settingsPath = SettingsFilePath();
-    if (g_mkdir_with_parents(settingsPath.parent_path().c_str(), 0700) != 0) {
-        return;
-    }
     GKeyFile* settings = g_key_file_new();
+    g_key_file_load_from_file(settings, settingsPath.c_str(), G_KEY_FILE_KEEP_COMMENTS, nullptr);
     g_key_file_set_string(settings, "Reader", "Theme", ThemeName().c_str());
     g_key_file_set_string(settings, "Reader", "View", view_.c_str());
     g_key_file_set_string(settings, "Reader", "PageColor", settings::PageColorName(pageColor_));
@@ -1484,15 +1531,28 @@ void LinuxApp::SaveSettings() const {
         recent.push_back(uri.c_str());
     }
     g_key_file_set_string_list(settings, "Reader", "Recent", recent.data(), recent.size());
-    g_key_file_set_boolean(settings, "Updates", "Check", updateEnabled_ ? TRUE : FALSE);
-    g_key_file_set_int64(settings, "Updates", "LastCheck", updateLastCheck_);
-    g_key_file_set_string(settings, "Updates", "Dismissed", updateDismissed_.c_str());
-    gsize length = 0;
-    char* data = g_key_file_to_data(settings, &length, nullptr);
+    if (updateRules_.values == update::UpdateValues::UserSettings) {
+        WriteUpdateValues(settings, updateEnabled_, updateLastCheck_, updateDismissed_);
+    }
+    WriteKeyFile(settings, settingsPath);
     g_key_file_unref(settings);
-    if (data != nullptr) {
-        g_file_set_contents(settingsPath.c_str(), data, static_cast<gssize>(length), nullptr);
-        g_free(data);
+}
+
+void LinuxApp::SaveUpdateValues() const {
+    switch (updateRules_.values) {
+        case update::UpdateValues::UserSettings:
+            SaveSettings();
+            break;
+        case update::UpdateValues::TestStore: {
+            GKeyFile* store = g_key_file_new();
+            g_key_file_load_from_file(store, updateStore_->c_str(), G_KEY_FILE_KEEP_COMMENTS, nullptr);
+            WriteUpdateValues(store, updateEnabled_, updateLastCheck_, updateDismissed_);
+            WriteKeyFile(store, *updateStore_);
+            g_key_file_unref(store);
+            break;
+        }
+        case update::UpdateValues::Memory:
+            break;
     }
 }
 

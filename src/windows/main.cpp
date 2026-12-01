@@ -49,11 +49,16 @@ LaunchOptions ParseArguments() {
             }
         }
         if (!afterSeparator && argument.rfind(L"--update-check-", 0) == 0) {
+            // Any of these, valid or not, is a test hook (core/UpdateCheck.h).
+            options.updateTestHook = true;
             const std::string narrow = leandoc::windows_host::WideToUtf8(argument);
             if (const auto endpoint = leandoc::update::ParseTestUrlFlag(narrow)) {
                 options.updateEndpoint = endpoint;
             } else if (const auto now = leandoc::update::ParseTestNowFlag(narrow)) {
                 options.updateNow = now;
+            } else if (const auto store = leandoc::update::ParseTestStoreFlag(
+                           narrow, leandoc::update::TestStoreKind::Name)) {
+                options.updateStore = store;
             }
             continue;
         }

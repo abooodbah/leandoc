@@ -30,7 +30,7 @@ NSString *const LDUpdateDismissedKey = @"LeanDocUpdateDismissed";
 
 }  // namespace
 
-@interface LDAppDelegate () <NSURLSessionTaskDelegate> {
+@interface LDAppDelegate () <NSURLSessionDataDelegate> {
     BOOL _smokeTesting;
     NSString *_smokePath;
     NSArray<NSString *> *_commandLinePaths;
@@ -42,6 +42,17 @@ NSString *const LDUpdateDismissedKey = @"LeanDocUpdateDismissed";
     BOOL _firstPageShown;
     BOOL _updateStarted;
     NSString *_updateFound;
+    // Test mode (core/UpdateCheck.h): the update values come from and go to
+    // the user's defaults, a test suite (--update-check-store), or nowhere.
+    BOOL _updateTestHook;
+    NSString *_updateStoreName;
+    leandoc::update::LaunchRules _updateRules;
+    NSUserDefaults *_updateDefaults;
+    BOOL _updateEnabled;
+    std::int64_t _updateLastCheck;
+    NSString *_updateDismissed;
+    // The answer so far; touched only on the session's delegate queue.
+    NSMutableData *_updateBody;
 }
 @end
 
@@ -51,7 +62,9 @@ NSString *const LDUpdateDismissedKey = @"LeanDocUpdateDismissed";
     self = [super init];
     if (self != nil) {
         _exitAfterRenderMs = -1;
+        _updateDismissed = @"";
         [self parseCommandLine];
+        [self loadUpdateValues];
     }
     return self;
 }
@@ -85,11 +98,17 @@ NSString *const LDUpdateDismissedKey = @"LeanDocUpdateDismissed";
             continue;
         }
         if (!pathsOnly && [argument hasPrefix:@"--update-check-"]) {
+            // Any of these, valid or not, is a test hook (core/UpdateCheck.h).
+            _updateTestHook = YES;
             const std::string text = argument.UTF8String != nullptr ? argument.UTF8String : "";
+            NSString *ownIdentifier = NSBundle.mainBundle.bundleIdentifier ?: @"";
             if (const auto endpoint = leandoc::update::ParseTestUrlFlag(text)) {
                 _updateEndpoint = endpoint;
             } else if (const auto now = leandoc::update::ParseTestNowFlag(text)) {
                 _updateNow = now;
+            } else if (const auto store = leandoc::update::ParseTestStoreFlag(
+                           text, leandoc::update::TestStoreKind::Name, ownIdentifier.UTF8String ?: "")) {
+                _updateStoreName = @(store->c_str());
             }
             continue;
         }
@@ -266,12 +285,55 @@ NSString *const LDUpdateDismissedKey = @"LeanDocUpdateDismissed";
 
 #pragma mark - Update check
 
+// Test mode is a smoke test or any test hook; then the update values never
+// come from or go to the user's own defaults.
+- (void)loadUpdateValues {
+    const bool testHook = LDTimingEnabled() || _exitAfterRenderMs >= 0 || _updateTestHook;
+    _updateRules = leandoc::update::RulesForLaunch(_smokeTesting, testHook, _updateEndpoint.has_value(),
+                                                   _updateStoreName != nil);
+    switch (_updateRules.values) {
+        case leandoc::update::UpdateValues::UserSettings:
+            _updateDefaults = NSUserDefaults.standardUserDefaults;
+            break;
+        case leandoc::update::UpdateValues::TestStore:
+            _updateDefaults = [[NSUserDefaults alloc] initWithSuiteName:_updateStoreName];
+            break;
+        case leandoc::update::UpdateValues::Memory:
+            _updateDefaults = nil;
+            break;
+    }
+    if (_updateDefaults == nil) {
+        return;
+    }
+    _updateEnabled = [_updateDefaults boolForKey:LDUpdateCheckKey];
+    id last = [_updateDefaults objectForKey:LDUpdateCheckLastKey];
+    _updateLastCheck = [last isKindOfClass:NSNumber.class] ? [last longLongValue] : 0;
+    NSString *dismissed = [_updateDefaults stringForKey:LDUpdateDismissedKey];
+    if (dismissed != nil && leandoc::update::ParseVersion(dismissed.UTF8String ?: "")) {
+        _updateDismissed = dismissed;
+    }
+}
+
+- (void)saveUpdateValues {
+    if (_updateDefaults == nil) {
+        return;
+    }
+    [_updateDefaults setBool:_updateEnabled forKey:LDUpdateCheckKey];
+    [_updateDefaults setObject:@(static_cast<long long>(_updateLastCheck)) forKey:LDUpdateCheckLastKey];
+    [_updateDefaults setObject:_updateDismissed forKey:LDUpdateDismissedKey];
+}
+
 - (BOOL)updateCheckEnabled {
-    return [NSUserDefaults.standardUserDefaults boolForKey:LDUpdateCheckKey];
+    return _updateEnabled;
 }
 
 - (void)setUpdateCheckEnabled:(BOOL)enabled {
-    [NSUserDefaults.standardUserDefaults setBool:enabled forKey:LDUpdateCheckKey];
+    _updateEnabled = enabled;
+    if (!enabled) {
+        // Turned off: nothing found earlier is kept or shown.
+        _updateFound = nil;
+    }
+    [self saveUpdateValues];
     // Every window shows the same choice.
     for (NSWindow *window in NSApp.windows) {
         id controller = window.windowController;
@@ -288,30 +350,30 @@ NSString *const LDUpdateDismissedKey = @"LeanDocUpdateDismissed";
 }
 
 - (nullable NSString *)pendingUpdateVersion {
-    NSString *dismissed = [NSUserDefaults.standardUserDefaults stringForKey:LDUpdateDismissedKey];
-    return _updateFound != nil && ![_updateFound isEqualToString:dismissed ?: @""] ? _updateFound : nil;
+    const auto found = _updateFound != nil ? leandoc::update::ParseVersion(_updateFound.UTF8String ?: "")
+                                           : std::nullopt;
+    const std::string dismissed = _updateDismissed.UTF8String ?: "";
+    return leandoc::update::ShowsNotice(_updateEnabled, found, dismissed) ? _updateFound : nil;
 }
 
 // At most one request a day, and only when the user turned the check on,
-// after the first page is shown, never in a smoke test. The time is saved
-// before the request starts, so a failed or slow check still counts.
-// NSURLSession runs it off the main thread: an ephemeral session with no
-// cookies, no cache, and no redirect followed, a fixed User-Agent and Accept
-// header, and nothing else.
+// after the first page is shown, never in a smoke test, and with another
+// test hook only against a test address. The time is saved before the
+// request starts, so a failed or slow check still counts. NSURLSession runs
+// it off the main thread: an ephemeral session with no cookies, no cache,
+// and no redirect followed, a fixed User-Agent and Accept header, and
+// nothing else. Reading stops once the answer passes kMaximumResponseBytes.
 - (void)maybeCheckForUpdate {
-    if (_smokeTesting || !self.updateCheckEnabled || !_firstPageShown || _updateStarted) {
+    if (!_updateRules.mayCheck || !_updateEnabled || !_firstPageShown || _updateStarted) {
         return;
     }
     const std::int64_t now = _updateNow ? *_updateNow : static_cast<std::int64_t>(std::time(nullptr));
-    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
-    const std::int64_t last = [[defaults objectForKey:LDUpdateCheckLastKey] isKindOfClass:NSNumber.class]
-                                  ? [[defaults objectForKey:LDUpdateCheckLastKey] longLongValue]
-                                  : 0;
-    if (!leandoc::update::CheckIsDue(now, last)) {
+    if (!leandoc::update::CheckIsDue(now, _updateLastCheck)) {
         return;
     }
     _updateStarted = YES;
-    [defaults setObject:@(now) forKey:LDUpdateCheckLastKey];
+    _updateLastCheck = now;
+    [self saveUpdateValues];
     LDTraceTiming(@"update-check-started", nil);
     NSString *address = _updateEndpoint
                             ? [NSString stringWithFormat:@"http://127.0.0.1:%u%s", _updateEndpoint->port,
@@ -337,22 +399,52 @@ NSString *const LDUpdateDismissedKey = @"LeanDocUpdateDismissed";
     [request setValue:@(leandoc::update::kUserAgent) forHTTPHeaderField:@"User-Agent"];
     [request setValue:@(leandoc::update::kAccept) forHTTPHeaderField:@"Accept"];
     request.HTTPShouldHandleCookies = NO;
-    __weak LDAppDelegate *weakSelf = self;
-    NSURLSessionDataTask *task = [session
-        dataTaskWithRequest:request
-          completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
-            NSData *body = nil;
-            if (error == nil && [response isKindOfClass:NSHTTPURLResponse.class] &&
-                ((NSHTTPURLResponse *)response).statusCode == 200 &&
-                data.length <= leandoc::update::kMaximumResponseBytes) {
-                body = data;
-            }
-            dispatch_async(dispatch_get_main_queue(), ^{
-              [weakSelf finishUpdateCheck:body];
-            });
-          }];
+    NSURLSessionDataTask *task = [session dataTaskWithRequest:request];
     [task resume];
     [session finishTasksAndInvalidate];
+}
+
+// Only a 200 answer that says it is no larger than the limit is read.
+- (void)URLSession:(NSURLSession *)session
+              dataTask:(NSURLSessionDataTask *)dataTask
+    didReceiveResponse:(NSURLResponse *)response
+     completionHandler:(void (^)(NSURLSessionResponseDisposition))completionHandler {
+    (void)session;
+    (void)dataTask;
+    const long long limit = static_cast<long long>(leandoc::update::kMaximumResponseBytes);
+    if (![response isKindOfClass:NSHTTPURLResponse.class] ||
+        ((NSHTTPURLResponse *)response).statusCode != 200 || response.expectedContentLength > limit) {
+        _updateBody = nil;
+        completionHandler(NSURLSessionResponseCancel);
+        return;
+    }
+    _updateBody = [NSMutableData data];
+    completionHandler(NSURLSessionResponseAllow);
+}
+
+// Reading stops, and the answer is dropped, once it passes the limit.
+- (void)URLSession:(NSURLSession *)session dataTask:(NSURLSessionDataTask *)dataTask didReceiveData:(NSData *)data {
+    (void)session;
+    if (_updateBody == nil) {
+        return;
+    }
+    if (_updateBody.length + data.length > leandoc::update::kMaximumResponseBytes) {
+        _updateBody = nil;
+        [dataTask cancel];
+        return;
+    }
+    [_updateBody appendData:data];
+}
+
+- (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task didCompleteWithError:(NSError *)error {
+    (void)session;
+    (void)task;
+    NSData *body = error == nil && _updateBody != nil ? [_updateBody copy] : nil;
+    _updateBody = nil;
+    __weak LDAppDelegate *weakSelf = self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+      [weakSelf finishUpdateCheck:body];
+    });
 }
 
 // One request, never a second: a redirect is not followed.
@@ -380,7 +472,8 @@ NSString *const LDUpdateDismissedKey = @"LeanDocUpdateDismissed";
     LDTraceTiming(@"update-check-finished",
                   [NSString stringWithFormat:@"found=%s",
                                              found ? leandoc::update::VersionString(*found).c_str() : "none"]);
-    if (!found) {
+    // A check the user turned off while it was in flight keeps nothing.
+    if (!found || !_updateEnabled) {
         return;
     }
     _updateFound = @(leandoc::update::VersionString(*found).c_str());
@@ -413,7 +506,8 @@ NSString *const LDUpdateDismissedKey = @"LeanDocUpdateDismissed";
         ![_updateFound isEqualToString:@(leandoc::update::VersionString(*asked).c_str())]) {
         return;
     }
-    [NSUserDefaults.standardUserDefaults setObject:_updateFound forKey:LDUpdateDismissedKey];
+    _updateDismissed = _updateFound;
+    [self saveUpdateValues];
 }
 
 - (void)documentDidRender {

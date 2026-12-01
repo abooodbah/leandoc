@@ -25,9 +25,13 @@ struct LaunchOptions {
     bool smokeTest = false;
     // --exit-after-render=MS: close MS milliseconds after the first rendered.
     std::optional<unsigned> exitAfterRenderMs;
-    // --update-check-url and --update-check-now (core/UpdateCheck.h).
+    // --update-check-url, --update-check-now and --update-check-store
+    // (core/UpdateCheck.h). Any --update-check-* argument, even one that is
+    // not valid, puts the launch in test mode.
     std::optional<update::LocalEndpoint> updateEndpoint;
     std::optional<std::int64_t> updateNow;
+    std::optional<std::string> updateStore;
+    bool updateTestHook = false;
 };
 
 class LeanDocApp {
@@ -126,6 +130,11 @@ private:
     void SendUpdate();
     void MaybeCheckForUpdate();
     void FinishUpdateCheck(const std::string* body);
+    // Writes the update values where this launch keeps them: the user's
+    // settings, the test store key, or nowhere (core/UpdateCheck.h).
+    void SaveUpdateValues() const;
+    void ReadUpdateValues(const std::wstring& keyPath);
+    void WriteUpdateValues(HKEY key) const;
     void OpenRelease(const std::string& version);
     void DismissUpdate(const std::string& version);
     void HandleWebMessage(ICoreWebView2WebMessageReceivedEventArgs* arguments);
@@ -202,6 +211,11 @@ private:
     bool updateStarted_ = false;
     std::optional<update::LocalEndpoint> updateEndpoint_;
     std::optional<std::int64_t> updateNow_;
+    // In test mode the update values never come from or go to
+    // HKCU\Software\LeanDoc: they use HKCU\Software\LeanDoc-tests\<store>
+    // (updateStoreKey_) or stay in memory.
+    update::LaunchRules updateRules_;
+    std::wstring updateStoreKey_;
 };
 
 }  // namespace leandoc::windows_host

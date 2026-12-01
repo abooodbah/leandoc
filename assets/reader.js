@@ -361,6 +361,17 @@
     updateCheck.enabled = updateCheck.available && check.enabled === true;
     elements.settingsUpdates.hidden = !updateCheck.available;
     elements.settingsUpdateCheck.checked = updateCheck.enabled;
+    if (!updateCheck.enabled) {
+      forgetUpdate();
+    }
+  }
+
+  // With the check off there is no notice, whatever a check found earlier.
+  function forgetUpdate() {
+    if (pendingUpdate) {
+      pendingUpdate = null;
+      renderUpdate();
+    }
   }
 
   function renderVersion() {
@@ -371,7 +382,7 @@
 
   function receiveUpdate(data) {
     var version = typeof data.version === "string" ? data.version : "";
-    if (!VERSION_PATTERN.test(version) || !updateCheck.available) {
+    if (!VERSION_PATTERN.test(version) || !updateCheck.enabled) {
       return;
     }
     var command = typeof data.command === "string" && data.command.length <= 80 ? data.command : "";
@@ -6154,6 +6165,9 @@
   elements.settingsUpdateCheck.addEventListener("change", function () {
     updateCheck.enabled = elements.settingsUpdateCheck.checked;
     post({ type: "setUpdateCheck", enabled: updateCheck.enabled });
+    if (!updateCheck.enabled) {
+      forgetUpdate();
+    }
   });
   elements.stateOpenButton.addEventListener("click", function () {
     post({ type: "open" });
