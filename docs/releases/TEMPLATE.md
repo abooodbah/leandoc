@@ -32,10 +32,9 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\installer\install.ps1 
 The Windows programs in the GitHub ZIP are not signed.
 
 Privacy policy: This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
-LeanDoc's own code makes no network request unless the user turns on the
-update check in Settings (off by default; at most one request a day to GitHub
-for the latest release number; none in the Microsoft Store edition), and it
-never fetches anything a document points to. The page is drawn by the system web runtime (the Microsoft Edge WebView2
+LeanDoc's own code makes no network requests, except the update check if the
+user turns it on in Settings, and never fetches anything a document points to.
+The page is drawn by the system web runtime (the Microsoft Edge WebView2
 Runtime on Windows, a Microsoft component), which may contact its vendor on
 its own. The full policy, including how to uninstall, is in the
 [README](https://github.com/abooodbah/leandoc#privacy-policy).

@@ -575,15 +575,11 @@ look, the same plain words, and the same MIT licence.
 
 This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
 
-LeanDoc's own code makes no network request unless you turn on the update
-check in Settings, which is off by default. When it is on, LeanDoc sends one
-request a day at most to GitHub (`api.github.com`) for the number of its
-latest release. The request carries a fixed User-Agent and no cookie,
-identifier, or document data; GitHub receives it, and with it your IP
-address, under GitHub's own privacy terms. The Microsoft Store edition has no
-update check. LeanDoc has no telemetry and no account, and it never fetches
-anything a document points to: remote templates, linked images, and include
-fields are removed or keep only their saved result. A link you click opens in your browser or mail app, and
+LeanDoc's own code makes no network requests, except the update check if you
+turn it on in Settings. It has no telemetry and no account, and it never
+fetches anything a document points to: remote templates, linked images, and
+include fields are removed or keep only their saved result. A link you click
+opens in your browser or mail app, and
 **Open Word for the web** opens a web page in your browser; those requests
 are made by those apps after your click.
 
