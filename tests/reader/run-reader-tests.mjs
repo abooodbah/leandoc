@@ -928,7 +928,9 @@ describe("version and update check in the reader", () => {
       assert.equal(await host.page.isVisible("#updateOpen"), true);
       assert.equal(await host.page.isHidden("#updateCommand"), true);
       assert.equal(await host.page.evaluate(() => document.activeElement.id), focused, "the notice takes no focus");
-      assert.equal(await host.page.textContent("#liveStatus"), "Version 0.10.0 is available.", "announced once, politely");
+      // announce() writes the live region on a 30 ms timer, so wait for it.
+      await host.page.waitForFunction(() =>
+        document.getElementById("liveStatus").textContent === "Version 0.10.0 is available.");
       const opened = host.waitFor((message) => message.type === "openRelease");
       await host.page.click("#updateOpen");
       assert.deepEqual(await opened, { type: "openRelease", version: "0.10.0" }, "the page names a version, never a URL");
