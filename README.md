@@ -251,12 +251,13 @@ number, and the update check, which is off unless you turn it on
 ([Privacy](#privacy)).
 
 The first time LeanDoc shows a page, one small panel under the toolbar asks
-two things: whether to check for a new version once a day (unticked), and,
-on Windows, for an installed copy that is not yet the default for `.docx`,
-whether to open Windows Settings to make it the default. Save applies what
-you ticked; "Not now" and "Don't ask again" close it and apply nothing. It
-appears in one launch only, answered or not, never covers the document or
-takes the focus, and the Store edition asks only the second question.
+two things: whether to check for a new version once a day (unticked, and
+only while the check is off), and, on Windows, for an installed copy that is
+not yet the default for `.docx`, whether to open Windows Settings to make it
+the default. Save applies what you ticked; "Not now" and "Don't ask again"
+close it and apply nothing. It appears in one launch only, answered or not,
+never covers the document or takes the focus, and the Store edition asks
+only the second question. With nothing to ask, it does not appear.
 
 `.doc`, password-protected documents, `.rtf`, `.odt`, and files that are not
 Word documents get a plain page that says what the file is, with the

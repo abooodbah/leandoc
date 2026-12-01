@@ -145,13 +145,26 @@ the one version the user dismissed. The rules are in
 `src/core/FirstRun.h` decides, and `tests/hosts/HostLogicTests.cpp` tests it.
 
 - When the first page is shown (the first `rendered`, or the empty page),
-  a host that has not recorded its first run records it (`FirstRunShown`,
-  `[FirstRun] Shown`, `LeanDocFirstRunShown`, written alone) and, if there is
-  anything to ask, sends `firstRun {updateCheck, defaultApp}` once. Every
-  user sees the panel in one launch only, answered or not; users of an
-  earlier version see it once after upgrading.
+  a host reads its first-run record, once a launch and just before deciding,
+  so a record another process wrote after this one started counts. If it is
+  not there, the host records it (`FirstRunShown`, `[FirstRun] Shown`,
+  `LeanDocFirstRunShown`, written alone) and, only when the record was saved
+  and there is anything to ask, sends `firstRun {updateCheck, defaultApp}`
+  once. A record that cannot be saved (a store that cannot be written, or a
+  Linux file that is not a key file, which is left as it is) shows no panel,
+  as the update check makes no request when its time cannot be saved;
+  otherwise the panel would come back on every launch. Every user sees the
+  panel in one launch at most, answered or not; users of an earlier version
+  see it once after upgrading.
 - `updateCheck` is offered where the update check exists (not in a Store
-  install). `defaultApp` is offered only on Windows, only for the registered
+  install) and is still off: the panel only asks to turn it on. Where that
+  leaves nothing to ask (Linux, macOS, or a Windows copy without the default
+  app part, with the check already on), the first run is recorded and no
+  panel appears. The reader also leaves the update part out while the check
+  is on, and takes it out of an open panel when the check is turned on in
+  Settings or by another process; a panel left with nothing to ask closes
+  without an answer.
+- `defaultApp` is offered only on Windows, only for the registered
   copy (the per-user install: `HKCU\Software\RegisteredApplications\LeanDoc`
   is `Software\LeanDoc\Capabilities` and `HKCU\Software\LeanDoc\ExecutablePath`
   is this executable; or the Store package), and only when `.docx` does not
