@@ -3,6 +3,32 @@
 All notable LeanDoc changes are recorded here. The project follows semantic
 versioning.
 
+## [Unreleased]
+
+### Added
+
+- Equations that showed an "[Equation]" marker are now drawn: accents, a
+  subscript and superscript together, limits above, border boxes and
+  phantoms, an equation inside a hyperlink, and equations missing a
+  property or an argument, such as brackets without their settings or an
+  integral with one limit. LeanDoc draws every equation itself, as MathML,
+  in page view and reading view, and an equation takes its real height
+  when pages are laid out. The equation code loads only for a document
+  that has an equation.
+
+### Changed
+
+- Equations follow Word more closely: letters in italics, function names
+  and numbers upright, limits of an integral beside it and of a sum above
+  and below it, and an equation paragraph centred unless it says
+  otherwise. Copying a selection that holds an equation copies its
+  characters, as find reads them, not one line per symbol.
+
+### Fixed
+
+- An equation in a tracked deletion is no longer counted as not displayed.
+  It is removed, like the rest of the deletion.
+
 ## [0.4.1] - 2026-11-28
 
 ### Changed

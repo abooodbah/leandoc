@@ -6,9 +6,10 @@ features.
 
 ## 1. Content LeanDoc does not display yet
 
-Text boxes, equations, charts, and SmartArt are named in the fidelity bar
-today but not drawn. Each needs a renderer that stays inside the sanitized
-package and the reader's Content Security Policy.
+Text boxes, charts, and SmartArt are named in the fidelity bar today but not
+drawn, and so is an equation that holds a field or a picture. Each needs a
+renderer that stays inside the sanitized package and the reader's Content
+Security Policy, as the equation renderer does.
 
 ## 2. Word 97 to 2003 documents
 

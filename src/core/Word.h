@@ -22,6 +22,8 @@ struct FeatureTally {
     std::array<std::uint32_t, kFeatureCount> counts{};
     // w:commentReference occurrences, used when no comments part exists.
     std::uint32_t commentReferences = 0;
+    // Equations the reader draws (OpenResult::equations).
+    std::uint32_t drawnEquations = 0;
 
     void Add(Feature feature, std::uint32_t amount = 1) {
         auto& slot = counts[static_cast<std::size_t>(feature)];
@@ -44,7 +46,10 @@ using ExternalIds = std::unordered_set<std::string>;
 
 // Counts every feature in one story part (document, header, footer,
 // footnotes, endnotes). Content inside mc:Fallback is not counted because it
-// repeats the content of its mc:Choice.
+// repeats the content of its mc:Choice. Also rewrites the part's equations:
+// one the reader cannot draw becomes an "[Equation]" marker; every other one
+// moves into a numbered carrier run (see assets/math.js) and is counted in
+// tally.drawnEquations.
 void AnalyzeStory(
     pugi::xml_document& document,
     const ExternalIds& externalIds,

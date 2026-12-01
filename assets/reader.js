@@ -752,11 +752,17 @@
     elements.docBody.setAttribute("aria-busy", "true");
 
     var expected = current;
+    if (hasEquations(report)) {
+      loadMath();
+    }
     fetchPackage(current.packageUrl).then(function (buffer) {
       if (serial !== renderSerial) {
         return null;
       }
-      packageCache = { tab: expected.tab, generation: expected.generation, buffer: buffer, models: {} };
+      packageCache = {
+        tab: expected.tab, generation: expected.generation, buffer: buffer, models: {},
+        equations: hasEquations(expected.report)
+      };
       return renderPackage(serial, ratio, started, true);
     }).catch(function (error) {
       if (serial === renderSerial) {
@@ -784,6 +790,67 @@
     return new Promise(function (resolve) {
       window.setTimeout(resolve, 0);
     });
+  }
+
+  // Equations are drawn by assets/math.js (window.LeanDocMath), which the
+  // page loads only for a document whose report counts any: a document
+  // without an equation never fetches or runs it.
+  var mathScript = null;
+
+  function hasEquations(report) {
+    return Number(report && report.equations) > 0;
+  }
+
+  function loadMath() {
+    if (window.LeanDocMath) {
+      return Promise.resolve(window.LeanDocMath);
+    }
+    if (!mathScript) {
+      mathScript = new Promise(function (resolve) {
+        var script = document.createElement("script");
+        script.src = "/math.js";
+        script.onload = function () {
+          if (window.LeanDocMath) {
+            document.addEventListener("copy", copyEquations);
+          }
+          resolve(window.LeanDocMath || null);
+        };
+        // Without it each equation keeps its "[Equation]" text.
+        script.onerror = function () {
+          mathScript = null;
+          resolve(null);
+        };
+        document.head.appendChild(script);
+      });
+    }
+    return mathScript;
+  }
+
+  // A selection that holds an equation copies its characters, not the
+  // web view's line per MathML token (LeanDocMath.selectionText).
+  function copyEquations(event) {
+    var selection = window.getSelection();
+    if (!selection || !selection.rangeCount || selection.isCollapsed || !event.clipboardData) {
+      return;
+    }
+    var range = selection.getRangeAt(0);
+    var text = window.LeanDocMath.selectionText(range);
+    if (text === null) {
+      return;
+    }
+    var holder = document.createElement("div");
+    holder.appendChild(range.cloneContents());
+    event.clipboardData.setData("text/plain", text);
+    event.clipboardData.setData("text/html", holder.innerHTML);
+    event.preventDefault();
+  }
+
+  // Swaps the rendered placeholders for their equations, before the pages
+  // are laid out, so each equation takes its real height.
+  function placeEquations(nodes, trees) {
+    if (trees && trees.length && window.LeanDocMath) {
+      window.LeanDocMath.place(nodes, trees);
+    }
   }
 
   // A view switch renders from the document that view parsed before, while
@@ -843,16 +910,29 @@
       return Promise.resolve(known);
     }
     var parsed = null;
+    var maths = cache.equations ? loadMath() : Promise.resolve(null);
     return window.docx.parseAsync(cache.buffer, options).then(function (result) {
       parsed = result;
       return yieldToPage();
     }).then(function () {
+      return maths;
+    }).then(function (mathApi) {
       if (serial !== renderSerial) {
         return null;
+      }
+      // Before the model fixes, which drop the parts' XML it reads.
+      var mathTrees = [];
+      if (mathApi) {
+        try {
+          mathTrees = mathApi.prepare(parsed);
+        } catch (_error) {
+          mathTrees = [];
+        }
       }
       var prepared = Fixups.prepareModel(parsed);
       var entry = {
         doc: parsed,
+        mathTrees: mathTrees,
         hyphenate: prepared.autoHyphenation,
         tabInterval: prepared.defaultTabStop,
         customMarks: prepared.customMarkNotes || [],
@@ -897,7 +977,8 @@
           return null;
         }
         return window.docx.renderDocument(model.doc, options).then(function (nodes) {
-          return renderTitleChrome(model.doc, model.titleSections, options).then(function (chrome) {
+          placeEquations(nodes, model.mathTrees);
+          return renderTitleChrome(model.doc, model.titleSections, options, model.mathTrees).then(function (chrome) {
             titleChrome = chrome;
             if (model.saved) {
               releaseModel(model.saved);
@@ -3498,9 +3579,18 @@
     token.parentNode.removeChild(token);
   }
 
+  // A space of its own (<mspace>, from math.js) stays at the end of the
+  // line before a break, so every line starts at its first character.
   function breaksBefore(items, index) {
-    var before = items[index - 1];
     var item = items[index];
+    if (/^mspace$/i.test(item.nodeName)) {
+      return false;
+    }
+    var at = index - 1;
+    while (at > 0 && /^mspace$/i.test(items[at].nodeName)) {
+      at -= 1;
+    }
+    var before = items[at];
     return (MATH_TOKEN.test(before.nodeName) && /,\s*$/.test(before.textContent)) ||
       (MATH_TOKEN.test(item.nodeName) && MATH_OPERATOR.test(item.textContent.trim().charAt(0)));
   }
@@ -4311,7 +4401,7 @@
   // footer (Fixups.markTitleSections); the pages split from it take these
   // instead. Each comes from rendering the section with no text and no
   // title page.
-  function renderTitleChrome(parsed, sections, options) {
+  function renderTitleChrome(parsed, sections, options, mathTrees) {
     return sections.reduce(function (promise, props) {
       return promise.then(function (list) {
         var doc = Object.create(parsed);
@@ -4325,6 +4415,7 @@
           ignoreFonts: true, renderFootnotes: false, renderEndnotes: false, renderComments: false
         });
         return window.docx.renderDocument(doc, chromeOptions).then(function (nodes) {
+          placeEquations(nodes, mathTrees);
           var page = null;
           nodes.forEach(function (node) {
             if (!page && node.querySelector) {

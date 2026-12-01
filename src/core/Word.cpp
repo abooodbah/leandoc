@@ -205,13 +205,33 @@ bool IsVmlShapeElement(const char* local) {
         local, {"shape", "rect", "roundrect", "oval", "line", "polyline", "arc", "curve"});
 }
 
-// OMML elements docx-preview maps to MathML (mmlTagMap), plus m:r. An
-// element outside this list is dropped with everything inside it.
+// Equations are drawn by the reader itself (assets/math.js), not by
+// docx-preview, from every object and argument element of Office Math, m:r
+// and m:t. Property elements (local names ending in "Pr") and all they hold
+// are settings, not content; a missing one, or a missing argument, is drawn
+// with Word's default or as empty.
 bool IsDrawnMathElement(const char* local) {
     return IsOneOf(
-        local, {"oMath", "oMathPara", "f", "func", "fName", "num", "den", "rad", "deg",
-                "e", "sSup", "sSub", "sPre", "sup", "sub", "d", "nary", "eqArr", "lim",
-                "limLow", "m", "mr", "box", "bar", "groupChr", "r"});
+        local, {"oMath", "oMathPara", "acc", "bar", "borderBox", "box", "d", "eqArr", "f",
+                "func", "groupChr", "limLow", "limUpp", "m", "nary", "phant", "rad", "sPre",
+                "sSub", "sSubSup", "sSup", "deg", "den", "e", "fName", "lim", "mr", "num",
+                "sub", "sup", "r", "t"});
+}
+
+// WordprocessingML an equation may hold that the reader draws: a run's text,
+// tabs, breaks, symbols, and hyphens; containers it looks through (tracked
+// insertions, smart tags, custom XML, hyperlinks, content controls); and
+// marks that draw nothing (deleted text, bookmarks, proofing and comment
+// marks, ranges). A field, picture, object, or note reference is not drawn
+// inside an equation.
+bool IsDrawnMathWordElement(const char* local) {
+    return IsOneOf(local, {"r", "t", "tab", "br", "cr", "sym", "noBreakHyphen", "softHyphen",
+                           "lastRenderedPageBreak", "delText", "ins", "del", "moveTo",
+                           "moveFrom", "smartTag", "customXml", "hyperlink", "sdt",
+                           "sdtContent", "bookmarkStart", "bookmarkEnd", "proofErr",
+                           "permStart", "permEnd", "commentRangeStart", "commentRangeEnd",
+                           "commentReference", "annotationRef"}) ||
+           EndsWith(local, "RangeStart") || EndsWith(local, "RangeEnd");
 }
 
 // ---------------------------------------------------------------------------
@@ -222,8 +242,12 @@ public:
     Analyzer(
         const ExternalIds& externalIds,
         FeatureTally& tally,
+        std::vector<pugi::xml_node>& drawnMath,
         std::vector<pugi::xml_node>& undrawnMath)
-        : externalIds_(externalIds), tally_(tally), undrawnMath_(undrawnMath) {}
+        : externalIds_(externalIds),
+          tally_(tally),
+          drawnMath_(drawnMath),
+          undrawnMath_(undrawnMath) {}
 
     void Run(pugi::xml_document& document) {
         if (pugi::xml_node root = document.document_element()) {
@@ -363,38 +387,59 @@ private:
         tally_.Credit(Feature::Shape, shapesBefore, shapes);
     }
 
-    // docx-preview reads m:oMath and m:oMathPara only as children of a
-    // paragraph, or of an inline content control in one. w:ins and w:moveTo
-    // are unwrapped in the sanitized package.
-    bool IsMathPlacementDrawn() const {
-        std::size_t up = 0;
-        const auto skipRevisions = [this, &up]() {
-            while (Ancestor(up).Is(Ns::W, "ins") || Ancestor(up).Is(Ns::W, "moveTo")) {
-                ++up;
-            }
-        };
-        skipRevisions();
-        if (Ancestor(up).Is(Ns::W, "sdtContent") && Ancestor(up + 1).Is(Ns::W, "sdt")) {
-            up += 2;
-            skipRevisions();
+    enum class MathPlace { Drawn, NotDrawn, Deleted };
+
+    std::size_t SkipRevisions(std::size_t up) const {
+        while (Ancestor(up).Is(Ns::W, "ins") || Ancestor(up).Is(Ns::W, "moveTo")) {
+            ++up;
+        }
+        return up;
+    }
+
+    // A paragraph, or an inline content control in one: where docx-preview
+    // reads runs, hyperlinks, and smart tags.
+    bool InParagraph(std::size_t up) const {
+        while (Ancestor(up).Is(Ns::W, "sdtContent") && Ancestor(up + 1).Is(Ns::W, "sdt")) {
+            up = SkipRevisions(up + 2);
         }
         return Ancestor(up).Is(Ns::W, "p");
     }
 
-    // True when docx-preview renders every part of this equation. Unknown
-    // OMML elements lose their content, and some missing property or
-    // argument elements make docx-preview throw, which stops the whole
-    // document from rendering.
+    // The core moves each equation it reports as drawn into a run of its own
+    // (AnalyzeStory), so an equation is drawn where docx-preview reads a run:
+    // in a paragraph, in a hyperlink or a smart tag there, or in an inline
+    // content control there. w:ins and w:moveTo are unwrapped in the
+    // sanitized package. An equation in w:del or w:moveFrom is removed with
+    // it, so it is not reported at all.
+    MathPlace PlaceMath() const {
+        for (std::size_t up = 0; up + 1 < ancestors_.size(); ++up) {
+            if (Ancestor(up).Is(Ns::W, "del") || Ancestor(up).Is(Ns::W, "moveFrom")) {
+                return MathPlace::Deleted;
+            }
+        }
+        std::size_t up = SkipRevisions(0);
+        if (Ancestor(up).Is(Ns::W, "hyperlink")) {
+            up = SkipRevisions(up + 1);
+        } else {
+            while (Ancestor(up).Is(Ns::W, "smartTag")) {
+                up = SkipRevisions(up + 1);
+            }
+        }
+        return InParagraph(up) ? MathPlace::Drawn : MathPlace::NotDrawn;
+    }
+
+    // The mc:Choice of a carrier run AnalyzeStory wrote.
+    bool InCarrier(pugi::xml_node math) const {
+        return Ancestor(0).Is(Ns::Mc, "Choice") && Ancestor(1).Is(Ns::Mc, "AlternateContent") &&
+               Ancestor(2).Is(Ns::W, "r") &&
+               std::strcmp(math.parent().attribute("Requires").value(), "ldmath") == 0;
+    }
+
+    // True when the reader draws every part of this equation: each element
+    // outside property elements is one IsDrawnMathElement or
+    // IsDrawnMathWordElement names.
     bool IsMathDrawn(pugi::xml_node element) {
         bool drawn = true;
-        bool hasE = false;
-        bool hasSub = false;
-        bool hasSup = false;
-        bool hasDeg = false;
-        bool degHidden = false;
-        bool hasOwnProperties = false;
-        const QName self = scope_.Element(element);
-        const std::string ownProperties = std::string(self.local) + "Pr";
         for (pugi::xml_node child = element.first_child(); child && drawn;
              child = child.next_sibling()) {
             if (child.type() != pugi::node_element) {
@@ -403,68 +448,19 @@ private:
             const std::size_t mark = scope_.Mark();
             scope_.Push(child);
             const QName name = scope_.Element(child);
-            if (name.ns == Ns::M) {
-                if (ownProperties == name.local) {
-                    hasOwnProperties = true;
-                    if (self.Is(Ns::M, "rad")) {
-                        if (pugi::xml_node hide = FindMathChild(child, "degHide")) {
-                            // docx-preview reads only an explicit true value.
-                            const std::size_t inner = scope_.Mark();
-                            scope_.Push(hide);
-                            const char* value =
-                                FindAttribute(scope_, hide, Ns::M, "val").value();
-                            degHidden = IsOneOf(value, {"1", "on", "true"});
-                            scope_.Pop(inner);
-                        }
-                    }
-                } else if (EndsWith(name.local, "Pr")) {
-                    // Other property elements (ctrlPr, argPr) carry no text.
-                } else if (!IsDrawnMathElement(name.local)) {
-                    drawn = false;
-                } else if (std::strcmp(name.local, "r") != 0) {
-                    hasE = hasE || std::strcmp(name.local, "e") == 0;
-                    hasSub = hasSub || std::strcmp(name.local, "sub") == 0;
-                    hasSup = hasSup || std::strcmp(name.local, "sup") == 0;
-                    hasDeg = hasDeg || std::strcmp(name.local, "deg") == 0;
-                    drawn = IsMathDrawn(child);
-                }
+            if ((name.ns == Ns::M || name.ns == Ns::W) && EndsWith(name.local, "Pr")) {
+                // Settings: drawn as Word's defaults when the reader does
+                // not read them.
+            } else if (name.ns == Ns::M) {
+                drawn = IsDrawnMathElement(name.local) && IsMathDrawn(child);
+            } else if (name.ns == Ns::W) {
+                drawn = IsDrawnMathWordElement(name.local) && IsMathDrawn(child);
+            } else {
+                drawn = false;
             }
             scope_.Pop(mark);
         }
-        if (!drawn || self.ns != Ns::M) {
-            return drawn;
-        }
-        const char* local = self.local;
-        if (IsOneOf(local, {"d", "groupChr", "bar"})) {
-            return hasOwnProperties;
-        }
-        if (std::strcmp(local, "nary") == 0) {
-            return hasE && hasSub == hasSup;
-        }
-        if (std::strcmp(local, "sPre") == 0) {
-            return hasE && hasSub && hasSup;
-        }
-        if (std::strcmp(local, "rad") == 0) {
-            return hasE && (hasDeg || degHidden);
-        }
-        return true;
-    }
-
-    pugi::xml_node FindMathChild(pugi::xml_node element, const char* local) {
-        for (pugi::xml_node child = element.first_child(); child;
-             child = child.next_sibling()) {
-            if (child.type() != pugi::node_element) {
-                continue;
-            }
-            const std::size_t mark = scope_.Mark();
-            scope_.Push(child);
-            const bool match = scope_.Element(child).Is(Ns::M, local);
-            scope_.Pop(mark);
-            if (match) {
-                return child;
-            }
-        }
-        return {};
+        return drawn;
     }
 
     void FieldCharacter(pugi::xml_node element) {
@@ -595,10 +591,24 @@ private:
             case Ns::M:
                 if (std::strcmp(name.local, "oMath") == 0 ||
                     std::strcmp(name.local, "oMathPara") == 0) {
-                    if (mathDepth_ == 0 &&
-                        !(IsMathPlacementDrawn() && IsMathDrawn(element))) {
-                        tally_.Add(Feature::Equation);
-                        undrawnMath_.push_back(element);
+                    if (mathDepth_ == 0 && InCarrier(element)) {
+                        // A sanitized package opened again: the equation is
+                        // in its carrier already.
+                        if (IsMathDrawn(element)) {
+                            ++tally_.drawnEquations;
+                        } else {
+                            tally_.Add(Feature::Equation);
+                            undrawnMath_.push_back(element);
+                        }
+                    } else if (mathDepth_ == 0) {
+                        const MathPlace place = PlaceMath();
+                        if (place == MathPlace::Drawn && IsMathDrawn(element)) {
+                            drawnMath_.push_back(element);
+                        } else if (place == MathPlace::NotDrawn ||
+                                   place == MathPlace::Drawn) {
+                            tally_.Add(Feature::Equation);
+                            undrawnMath_.push_back(element);
+                        }
                     }
                     enteredMath = true;
                 }
@@ -636,6 +646,7 @@ private:
 
     const ExternalIds& externalIds_;
     FeatureTally& tally_;
+    std::vector<pugi::xml_node>& drawnMath_;
     std::vector<pugi::xml_node>& undrawnMath_;
     NsScope scope_;
     std::vector<Frame> fields_;
@@ -1637,18 +1648,24 @@ std::uint32_t CountIn(NsScope& scope, pugi::xml_node element, Ns ns, const char*
 
 constexpr const char* kUndrawnMathNamespace =
     "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+constexpr const char* kMarkupCompatibilityNamespace =
+    "http://schemas.openxmlformats.org/markup-compatibility/2006";
+// The namespace an equation's mc:Choice requires. No consumer knows it, so
+// docx-preview (and any other reader of the sanitized package) shows the
+// mc:Fallback; LeanDoc's reader reads the mc:Choice itself.
+constexpr const char* kCarrierNamespace = "urn:leandoc:math";
 
 void AnalyzeStory(
     pugi::xml_document& document,
     const ExternalIds& externalIds,
     FeatureTally& tally) {
+    std::vector<pugi::xml_node> drawnMath;
     std::vector<pugi::xml_node> undrawnMath;
-    Analyzer analyzer(externalIds, tally, undrawnMath);
+    Analyzer analyzer(externalIds, tally, drawnMath, undrawnMath);
     analyzer.Run(document);
     // An equation the reader cannot draw is reported in the fidelity bar and
-    // replaced by a visible marker. Some malformed OMML makes docx-preview throw,
-    // which would otherwise blank the whole document. The run declares its own
-    // namespace so it is valid whatever prefix the part uses.
+    // replaced by a visible marker. The run declares its own namespace so it
+    // is valid whatever prefix the part uses.
     for (pugi::xml_node math : undrawnMath) {
         pugi::xml_node parent = math.parent();
         if (!parent) {
@@ -1658,6 +1675,30 @@ void AnalyzeStory(
         run.append_attribute("xmlns:w") = kUndrawnMathNamespace;
         run.append_child("w:t").text() = "[Equation]";
         parent.remove_child(math);
+    }
+    // Every other equation moves into a run of its own, numbered in document
+    // order, where docx-preview draws only the "[Equation]" fallback and the
+    // reader (assets/math.js) finds the equation by its number and draws it.
+    // docx-preview never reads the equation, so no OMML can stop it.
+    std::uint32_t number = 0;
+    for (pugi::xml_node math : drawnMath) {
+        pugi::xml_node parent = math.parent();
+        if (!parent) {
+            continue;
+        }
+        pugi::xml_node run = parent.insert_child_before("w:r", math);
+        run.append_attribute("xmlns:w") = kUndrawnMathNamespace;
+        const std::string style = "LeanDocEquation" + std::to_string(number++);
+        run.append_child("w:rPr").append_child("w:rStyle").append_attribute("w:val") =
+            style.c_str();
+        pugi::xml_node alternate = run.append_child("mc:AlternateContent");
+        alternate.append_attribute("xmlns:mc") = kMarkupCompatibilityNamespace;
+        alternate.append_attribute("xmlns:ldmath") = kCarrierNamespace;
+        pugi::xml_node choice = alternate.append_child("mc:Choice");
+        choice.append_attribute("Requires") = "ldmath";
+        choice.append_move(math);
+        alternate.append_child("mc:Fallback").append_child("w:t").text() = "[Equation]";
+        ++tally.drawnEquations;
     }
 }
 
