@@ -130,7 +130,9 @@ and `pageColor`, and the reader posts `setPageColor` when the reader changes
 it. Zoom stays per session in the reader. The smoke
 test writes no settings.
 
-The update check is off unless its value is 1 or true. The last check is in
+The update check is off unless its value is 1 or true. In test mode these
+three values are never read or written here (see Test hooks). The Linux
+host loads `settings.ini` before saving it and sets only its own keys. The last check is in
 seconds since 1970, saved before the request is sent; the dismissed value is
 the one version the user dismissed. The rules are in
 [update-check.md](../update-check.md).
@@ -238,6 +240,14 @@ All three hosts accept these flags; each does nothing unless given.
 | `--exit-after-render=MS` | Quits cleanly MS milliseconds (0 to 600000) after the first `rendered`, so a harness can sample memory first. Such a launch starts its own instance and never joins a running window. |
 | `--update-check-url=URL` | The update check asks URL instead of GitHub. Only `http://127.0.0.1:PORT/PATH` is accepted: the Linux host refuses to start with anything else, and the Windows and macOS hosts ignore it. With `--trace-timing`, the hosts print `update-check-started` and `update-check-finished` (`found`). |
 | `--update-check-now=SECONDS` | The update check reads the clock as SECONDS since 1970, so a test can step through days. |
+| `--update-check-store=VALUE` | The update values live in a test store: `HKCU\Software\LeanDoc-tests\VALUE` on Windows, the defaults suite VALUE on macOS (1 to 64 of `A-Z a-z 0-9 . _ -`, never the app's bundle identifier), and on Linux the key file at the absolute path VALUE, group `[Updates]`. |
+
+A smoke test or any test hook (these, and `--test-script` on Linux) puts a
+launch in test mode: the update values are never read from or written to
+the user's settings (they use `--update-check-store`, or stay in memory and
+start off), and an update check runs only when `--update-check-url` is
+given, never in a smoke test (`update::RulesForLaunch`,
+[update-check.md](../update-check.md)).
 
 The Linux host also accepts a fourth hook for the
 [test plan](../TEST_PLAN.md) drivers in `tests/usage/` and `tests/perf/`:
