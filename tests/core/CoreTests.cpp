@@ -1138,9 +1138,10 @@ void TestDisplayedFeatures() {
 
     // Equations: the reader draws every Office Math object itself
     // (assets/math.js), with Word's defaults for a missing property or
-    // argument. Before 0.5.0 these forms counted, because docx-preview drew
-    // nothing of m:acc, m:sSubSup, m:limUpp, m:borderBox, and m:phant, read no
-    // equation in a hyperlink, and stopped on a missing m:dPr or limit.
+    // argument. Before the reader drew them, these forms counted:
+    // docx-preview drew nothing of m:acc, m:sSubSup, m:limUpp, m:borderBox,
+    // and m:phant, read no equation in a hyperlink, and stopped on a missing
+    // m:dPr or limit.
     const auto math = [](const std::string& content) {
         return "<w:p><m:oMath>" + content + "</m:oMath></w:p>";
     };
