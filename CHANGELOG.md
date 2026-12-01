@@ -27,7 +27,12 @@ versioning.
 ### Fixed
 
 - An equation in a tracked deletion is no longer counted as not displayed.
-  It is removed, like the rest of the deletion.
+  It is removed, like the rest of the deletion. Text or a part of an
+  equation deleted as a tracked change inside the equation is removed too;
+  it used to show.
+- An equation in a text box that the page could not draw, such as brackets
+  without their settings, no longer stops the whole document from
+  displaying.
 
 ## [0.4.1] - 2026-11-28
 
