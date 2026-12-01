@@ -47,7 +47,13 @@ NSString *const LDUpdateDismissedKey = @"LeanDocUpdateDismissed";
     BOOL _updateTestHook;
     NSString *_updateStoreName;
     leandoc::update::LaunchRules _updateRules;
-    NSUserDefaults *_updateDefaults;
+    // The preferences domain the update values live in: the app's own, the
+    // test suite, or nil (memory).
+    NSString *_updateDomain;
+    // Bumped each time the user turns the check off; an answer to a request
+    // started before is dropped, even if the check is on again.
+    std::uint64_t _updateGeneration;
+    std::uint64_t _updateRequestGeneration;
     BOOL _updateEnabled;
     std::int64_t _updateLastCheck;
     NSString *_updateDismissed;
@@ -83,6 +89,11 @@ NSString *const LDUpdateDismissedKey = @"LeanDocUpdateDismissed";
     BOOL pathsOnly = NO;
     for (NSUInteger index = 1; index < arguments.count; ++index) {
         NSString *argument = arguments[index];
+        // Any test hook, even one whose value cannot be read, puts the launch
+        // in test mode (core/UpdateCheck.h).
+        if (!pathsOnly && leandoc::update::IsTestHookArgument(argument.UTF8String ?: "")) {
+            _updateTestHook = YES;
+        }
         if (!pathsOnly && [argument isEqualToString:@"--smoke-test"] &&
             index + 1 < arguments.count) {
             _smokeTesting = YES;
@@ -98,8 +109,6 @@ NSString *const LDUpdateDismissedKey = @"LeanDocUpdateDismissed";
             continue;
         }
         if (!pathsOnly && [argument hasPrefix:@"--update-check-"]) {
-            // Any of these, valid or not, is a test hook (core/UpdateCheck.h).
-            _updateTestHook = YES;
             const std::string text = argument.UTF8String != nullptr ? argument.UTF8String : "";
             NSString *ownIdentifier = NSBundle.mainBundle.bundleIdentifier ?: @"";
             if (const auto endpoint = leandoc::update::ParseTestUrlFlag(text)) {
@@ -286,41 +295,61 @@ NSString *const LDUpdateDismissedKey = @"LeanDocUpdateDismissed";
 #pragma mark - Update check
 
 // Test mode is a smoke test or any test hook; then the update values never
-// come from or go to the user's own defaults.
+// come from or go to the user's own preferences.
 - (void)loadUpdateValues {
     const bool testHook = LDTimingEnabled() || _exitAfterRenderMs >= 0 || _updateTestHook;
     _updateRules = leandoc::update::RulesForLaunch(_smokeTesting, testHook, _updateEndpoint.has_value(),
                                                    _updateStoreName != nil);
     switch (_updateRules.values) {
         case leandoc::update::UpdateValues::UserSettings:
-            _updateDefaults = NSUserDefaults.standardUserDefaults;
+            _updateDomain = NSBundle.mainBundle.bundleIdentifier;
             break;
         case leandoc::update::UpdateValues::TestStore:
-            _updateDefaults = [[NSUserDefaults alloc] initWithSuiteName:_updateStoreName];
+            _updateDomain = _updateStoreName;
             break;
         case leandoc::update::UpdateValues::Memory:
-            _updateDefaults = nil;
+            _updateDomain = nil;
             break;
     }
-    if (_updateDefaults == nil) {
-        return;
-    }
-    _updateEnabled = [_updateDefaults boolForKey:LDUpdateCheckKey];
-    id last = [_updateDefaults objectForKey:LDUpdateCheckLastKey];
-    _updateLastCheck = [last isKindOfClass:NSNumber.class] ? [last longLongValue] : 0;
-    NSString *dismissed = [_updateDefaults stringForKey:LDUpdateDismissedKey];
-    if (dismissed != nil && leandoc::update::ParseVersion(dismissed.UTF8String ?: "")) {
-        _updateDismissed = dismissed;
-    }
+    [self reloadUpdateValues];
 }
 
-- (void)saveUpdateValues {
-    if (_updateDefaults == nil) {
+// The values are read from the domain's stored preferences only, through
+// CFPreferences, so a launch argument such as -LeanDocUpdateCheck YES (which
+// NSUserDefaults would read) cannot turn the check on.
+- (nullable id)storedUpdateValue:(NSString *)key {
+    if (_updateDomain == nil) {
+        return nil;
+    }
+    return CFBridgingRelease(
+        CFPreferencesCopyAppValue((__bridge CFStringRef)key, (__bridge CFStringRef)_updateDomain));
+}
+
+- (void)reloadUpdateValues {
+    if (_updateDomain == nil) {
         return;
     }
-    [_updateDefaults setBool:_updateEnabled forKey:LDUpdateCheckKey];
-    [_updateDefaults setObject:@(static_cast<long long>(_updateLastCheck)) forKey:LDUpdateCheckLastKey];
-    [_updateDefaults setObject:_updateDismissed forKey:LDUpdateDismissedKey];
+    id enabled = [self storedUpdateValue:LDUpdateCheckKey];
+    _updateEnabled = [enabled isKindOfClass:NSNumber.class] && [enabled boolValue];
+    id last = [self storedUpdateValue:LDUpdateCheckLastKey];
+    _updateLastCheck = [last isKindOfClass:NSNumber.class] ? [last longLongValue] : 0;
+    id dismissed = [self storedUpdateValue:LDUpdateDismissedKey];
+    _updateDismissed = [dismissed isKindOfClass:NSString.class] &&
+                               leandoc::update::ParseVersion([dismissed UTF8String] ?: "")
+                           ? dismissed
+                           : @"";
+}
+
+// Writes one value alone, so a newer value another process wrote is never
+// overwritten with this process's older copy. NO when it was not saved.
+- (BOOL)writeUpdateValue:(id)value forKey:(NSString *)key {
+    if (_updateDomain == nil) {
+        return YES;
+    }
+    CFPreferencesSetAppValue((__bridge CFStringRef)key, (__bridge CFPropertyListRef)value,
+                             (__bridge CFStringRef)_updateDomain);
+    return CFPreferencesAppSynchronize((__bridge CFStringRef)_updateDomain) &&
+           [[self storedUpdateValue:key] isEqual:value];
 }
 
 - (BOOL)updateCheckEnabled {
@@ -330,10 +359,12 @@ NSString *const LDUpdateDismissedKey = @"LeanDocUpdateDismissed";
 - (void)setUpdateCheckEnabled:(BOOL)enabled {
     _updateEnabled = enabled;
     if (!enabled) {
-        // Turned off: nothing found earlier is kept or shown.
+        // Turned off: nothing found earlier is kept or shown, and an answer
+        // still on its way is dropped.
         _updateFound = nil;
+        ++_updateGeneration;
     }
-    [self saveUpdateValues];
+    [self writeUpdateValue:@(enabled) forKey:LDUpdateCheckKey];
     // Every window shows the same choice.
     for (NSWindow *window in NSApp.windows) {
         id controller = window.windowController;
@@ -367,13 +398,25 @@ NSString *const LDUpdateDismissedKey = @"LeanDocUpdateDismissed";
     if (!_updateRules.mayCheck || !_updateEnabled || !_firstPageShown || _updateStarted) {
         return;
     }
+    // Another process may have checked, or turned the check off, meanwhile.
+    [self reloadUpdateValues];
+    if (!_updateEnabled) {
+        return;
+    }
     const std::int64_t now = _updateNow ? *_updateNow : static_cast<std::int64_t>(std::time(nullptr));
     if (!leandoc::update::CheckIsDue(now, _updateLastCheck)) {
         return;
     }
-    _updateStarted = YES;
+    // The time is saved before the request; if it does not stick, there is
+    // no request, or every launch would make one.
+    const std::int64_t previous = _updateLastCheck;
     _updateLastCheck = now;
-    [self saveUpdateValues];
+    if (![self writeUpdateValue:@(static_cast<long long>(now)) forKey:LDUpdateCheckLastKey]) {
+        _updateLastCheck = previous;
+        return;
+    }
+    _updateStarted = YES;
+    _updateRequestGeneration = _updateGeneration;
     LDTraceTiming(@"update-check-started", nil);
     NSString *address = _updateEndpoint
                             ? [NSString stringWithFormat:@"http://127.0.0.1:%u%s", _updateEndpoint->port,
@@ -398,6 +441,8 @@ NSString *const LDUpdateDismissedKey = @"LeanDocUpdateDismissed";
     NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:URL];
     [request setValue:@(leandoc::update::kUserAgent) forHTTPHeaderField:@"User-Agent"];
     [request setValue:@(leandoc::update::kAccept) forHTTPHeaderField:@"Accept"];
+    // NSURLSession would otherwise add the user's preferred languages.
+    [request setValue:@"en" forHTTPHeaderField:@"Accept-Language"];
     request.HTTPShouldHandleCookies = NO;
     NSURLSessionDataTask *task = [session dataTaskWithRequest:request];
     [task resume];
@@ -472,11 +517,14 @@ NSString *const LDUpdateDismissedKey = @"LeanDocUpdateDismissed";
     LDTraceTiming(@"update-check-finished",
                   [NSString stringWithFormat:@"found=%s",
                                              found ? leandoc::update::VersionString(*found).c_str() : "none"]);
-    // A check the user turned off while it was in flight keeps nothing.
-    if (!found || !_updateEnabled) {
+    // A check the user turned off while it was in flight keeps nothing, even
+    // if it is on again now.
+    if (!found || !_updateEnabled || _updateRequestGeneration != _updateGeneration) {
         return;
     }
     _updateFound = @(leandoc::update::VersionString(*found).c_str());
+    // A version dismissed in another process meanwhile is not shown.
+    [self reloadUpdateValues];
     for (NSWindow *window in NSApp.windows) {
         id controller = window.windowController;
         if ([controller isKindOfClass:LDDocumentWindowController.class]) {
@@ -507,7 +555,7 @@ NSString *const LDUpdateDismissedKey = @"LeanDocUpdateDismissed";
         return;
     }
     _updateDismissed = _updateFound;
-    [self saveUpdateValues];
+    [self writeUpdateValue:_updateDismissed forKey:LDUpdateDismissedKey];
 }
 
 - (void)documentDidRender {

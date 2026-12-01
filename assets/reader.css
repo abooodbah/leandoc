@@ -1039,6 +1039,10 @@ body {
   user-select: all;
 }
 
+.update-command-note {
+  color: var(--text-secondary);
+}
+
 .update-actions {
   display: flex;
   margin-left: auto;

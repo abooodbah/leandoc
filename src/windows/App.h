@@ -8,6 +8,8 @@
 #include <wrl.h>
 
 #include <cstdint>
+#include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -26,12 +28,21 @@ struct LaunchOptions {
     // --exit-after-render=MS: close MS milliseconds after the first rendered.
     std::optional<unsigned> exitAfterRenderMs;
     // --update-check-url, --update-check-now and --update-check-store
-    // (core/UpdateCheck.h). Any --update-check-* argument, even one that is
-    // not valid, puts the launch in test mode.
+    // (core/UpdateCheck.h).
     std::optional<update::LocalEndpoint> updateEndpoint;
     std::optional<std::int64_t> updateNow;
     std::optional<std::string> updateStore;
-    bool updateTestHook = false;
+    // Any test hook argument, valid or not (update::IsTestHookArgument).
+    bool testHook = false;
+};
+
+// The answer of an update check, handed from the request's thread to the
+// window. The window message only says that it is ready, so a message from
+// another process carries nothing the window would use.
+struct UpdateMailbox {
+    std::mutex mutex;
+    bool ready = false;
+    std::optional<std::string> body;
 };
 
 class LeanDocApp {
@@ -76,8 +87,8 @@ private:
     static constexpr UINT kSmokeTimeoutMs = 18000;
     static constexpr UINT kOpenPendingMessage = WM_APP + 1;
     static constexpr UINT kRecreateWebViewMessage = WM_APP + 2;
-    // An update check finished; lParam is a std::string* with the answer's
-    // body, or null (UpdateCheck below).
+    // An update check finished; the answer waits in updateMailbox_. The
+    // message carries nothing, so one posted by another process does no harm.
     static constexpr UINT kUpdateFinishedMessage = WM_APP + 3;
     static constexpr UINT kUpdateCheckMessage = WM_APP + 4;
     static constexpr std::size_t kMaximumTabs = 64;
@@ -130,11 +141,18 @@ private:
     void SendUpdate();
     void MaybeCheckForUpdate();
     void FinishUpdateCheck(const std::string* body);
-    // Writes the update values where this launch keeps them: the user's
-    // settings, the test store key, or nowhere (core/UpdateCheck.h).
-    void SaveUpdateValues() const;
+    // The update values live in the user's settings, the test store key, or
+    // memory (core/UpdateCheck.h). Each change writes only its own value,
+    // and the values are read again before a check, so a newer value another
+    // process wrote is never overwritten. WriteUpdateValue is false when the
+    // value could not be saved.
+    bool WriteUpdateValue(const wchar_t* name) const;
+    void ReloadUpdateValues();
     void ReadUpdateValues(const std::wstring& keyPath);
-    void WriteUpdateValues(HKEY key) const;
+    // The install source beyond the Store, told only when a notice is about
+    // to be shown, so start-up probes no package manager folder.
+    void EnsureInstallClassified();
+    void ReceiveUpdateAnswer();
     void OpenRelease(const std::string& version);
     void DismissUpdate(const std::string& version);
     void HandleWebMessage(ICoreWebView2WebMessageReceivedEventArgs* arguments);
@@ -216,6 +234,12 @@ private:
     // (updateStoreKey_) or stay in memory.
     update::LaunchRules updateRules_;
     std::wstring updateStoreKey_;
+    bool installClassified_ = false;
+    std::shared_ptr<UpdateMailbox> updateMailbox_ = std::make_shared<UpdateMailbox>();
+    // Bumped each time the user turns the check off; an answer to a request
+    // started before is dropped, even if the check is on again.
+    std::uint64_t updateGeneration_ = 0;
+    std::uint64_t updateRequestGeneration_ = 0;
 };
 
 }  // namespace leandoc::windows_host

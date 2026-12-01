@@ -48,9 +48,14 @@ LaunchOptions ParseArguments() {
                 continue;
             }
         }
+        // Any test hook, even one whose value cannot be read (for example
+        // --exit-after-render=3s, or --smoke-test with no file), puts the
+        // launch in test mode (core/UpdateCheck.h).
+        if (!afterSeparator &&
+            leandoc::update::IsTestHookArgument(leandoc::windows_host::WideToUtf8(argument))) {
+            options.testHook = true;
+        }
         if (!afterSeparator && argument.rfind(L"--update-check-", 0) == 0) {
-            // Any of these, valid or not, is a test hook (core/UpdateCheck.h).
-            options.updateTestHook = true;
             const std::string narrow = leandoc::windows_host::WideToUtf8(argument);
             if (const auto endpoint = leandoc::update::ParseTestUrlFlag(narrow)) {
                 options.updateEndpoint = endpoint;

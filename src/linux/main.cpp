@@ -77,8 +77,9 @@ bool ParseArguments(int argc, char** argv, ApplicationState* state, bool* showHe
         if (!afterSeparator && argument.rfind(leandoc::update::kTestStoreFlag, 0) == 0) {
             state->options.updateStore =
                 leandoc::update::ParseTestStoreFlag(argument, leandoc::update::TestStoreKind::Path);
-            if (!state->options.updateStore) {
-                std::cerr << "--update-check-store needs an absolute path.\n";
+            if (!state->options.updateStore ||
+                leandoc::linux_host::IsUserSettingsFile(*state->options.updateStore)) {
+                std::cerr << "--update-check-store needs an absolute path that is not the user's settings.\n";
                 return false;
             }
             continue;

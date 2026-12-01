@@ -33,6 +33,9 @@ struct HostOptions {
     std::optional<std::string> updateStore;
 };
 
+// Whether `path` is the user's own settings.ini, which no test store may be.
+bool IsUserSettingsFile(const std::string& path);
+
 // One LeanDoc window. Every document is a tab of it: GApplication forwards a
 // later launch's files here through the "open" signal.
 class LinuxApp final {
@@ -101,9 +104,13 @@ private:
     void SendUpdate();
     void MaybeCheckForUpdate();
     void FinishUpdateCheck(const std::string* body);
-    // Writes the update values where this launch keeps them: the user's
-    // settings, the test store, or nowhere (core/UpdateCheck.h).
-    void SaveUpdateValues() const;
+    // The update values live in the user's settings, the test store, or
+    // memory (core/UpdateCheck.h). Each change writes only its own value, so
+    // a newer value another process wrote is never overwritten with this
+    // process's older copy, and the values are read again before a check.
+    // Both return false when the store cannot be read or written.
+    bool WriteUpdateValue(const char* key) const;
+    bool ReloadUpdateValues();
     void OpenRelease(std::string_view version);
     void DismissUpdate(std::string_view version);
     std::int64_t UpdateClock() const;
@@ -269,6 +276,11 @@ private:
     update::LaunchRules updateRules_;
     std::optional<std::string> updateStore_;
     bool updateEnabled_ = false;
+    // Bumped each time the user turns the check off; an answer to a request
+    // started before is dropped, even if the check is on again.
+    std::uint64_t updateGeneration_ = 0;
+    std::uint64_t updateRequestGeneration_ = 0;
+    guint firstPageIdle_ = 0;
     std::int64_t updateLastCheck_ = 0;
     std::string updateDismissed_;
     std::optional<update::Version> updateFound_;

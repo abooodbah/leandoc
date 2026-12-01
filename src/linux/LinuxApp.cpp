@@ -123,6 +123,19 @@ std::filesystem::path SettingsFilePath() {
     return std::filesystem::path(g_get_user_config_dir()) / "leandoc" / "settings.ini";
 }
 
+}  // namespace
+
+// A test store must never be the user's own settings file (core/UpdateCheck.h).
+bool IsUserSettingsFile(const std::string& path) {
+    std::error_code error;
+    const auto store = std::filesystem::weakly_canonical(std::filesystem::path(path), error);
+    std::error_code settingsError;
+    const auto settings = std::filesystem::weakly_canonical(SettingsFilePath(), settingsError);
+    return !error && !settingsError && store == settings;
+}
+
+namespace {
+
 std::optional<const char*> AssetContentType(const std::filesystem::path& path) {
     const std::string extension = LowercaseAscii(path.extension().string());
     static constexpr std::array<std::pair<std::string_view, const char*>, 10> kTypes = {{
@@ -249,23 +262,32 @@ void ReadUpdateValues(GKeyFile* file, bool* enabled, std::int64_t* last, std::st
     }
 }
 
-void WriteUpdateValues(GKeyFile* file, bool enabled, std::int64_t last, const std::string& dismissed) {
-    g_key_file_set_boolean(file, "Updates", "Check", enabled ? TRUE : FALSE);
-    g_key_file_set_int64(file, "Updates", "LastCheck", last);
-    g_key_file_set_string(file, "Updates", "Dismissed", dismissed.c_str());
-}
-
-// Writes a key file whole, creating its folder.
-void WriteKeyFile(GKeyFile* file, const std::filesystem::path& path) {
+// Writes a key file whole, creating its folder. False when it could not.
+bool WriteKeyFile(GKeyFile* file, const std::filesystem::path& path) {
     if (g_mkdir_with_parents(path.parent_path().c_str(), 0700) != 0) {
-        return;
+        return false;
     }
     gsize length = 0;
     char* data = g_key_file_to_data(file, &length, nullptr);
-    if (data != nullptr) {
-        g_file_set_contents(path.c_str(), data, static_cast<gssize>(length), nullptr);
-        g_free(data);
+    if (data == nullptr) {
+        return false;
     }
+    const bool written =
+        g_file_set_contents(path.c_str(), data, static_cast<gssize>(length), nullptr) == TRUE;
+    g_free(data);
+    return written;
+}
+
+// Loads a key file that may not exist yet. False when a file is there but
+// is not a key file, so it is neither read nor written over.
+bool LoadKeyFile(GKeyFile* file, const std::filesystem::path& path) {
+    GError* error = nullptr;
+    if (g_key_file_load_from_file(file, path.c_str(), G_KEY_FILE_KEEP_COMMENTS, &error)) {
+        return true;
+    }
+    const bool missing = g_error_matches(error, G_FILE_ERROR, G_FILE_ERROR_NOENT);
+    g_clear_error(&error);
+    return missing;
 }
 
 std::vector<std::string> SplitKeyFileList(std::string_view raw) {
@@ -442,6 +464,9 @@ LinuxApp::~LinuxApp() {
     }
     if (heapTrimTimer_ != 0) {
         g_source_remove(heapTrimTimer_);
+    }
+    if (firstPageIdle_ != 0) {
+        g_source_remove(firstPageIdle_);
     }
     if (scriptCancel_ != nullptr) {
         // Pending script reads and evaluations finish as cancelled and never
@@ -1094,10 +1119,12 @@ void LinuxApp::HandleMessage(JSCValue* message) {
         if (const auto enabled = BoolProperty(message, "enabled")) {
             updateEnabled_ = *enabled;
             if (!updateEnabled_) {
-                // Turned off: nothing found earlier is kept or shown.
+                // Turned off: nothing found earlier is kept or shown, and an
+                // answer still on its way is dropped.
                 updateFound_.reset();
+                ++updateGeneration_;
             }
-            SaveUpdateValues();
+            WriteUpdateValue("Check");
             MaybeCheckForUpdate();
         }
     } else if (*type == "openRelease") {
@@ -1252,8 +1279,15 @@ void LinuxApp::SendEmpty() {
     // The empty page is the first page a launch without a document shows.
     if (readerReady_) {
         firstPageShown_ = true;
-        g_idle_add_once(
-            [](gpointer data) { static_cast<LinuxApp*>(data)->MaybeCheckForUpdate(); }, this);
+        if (firstPageIdle_ == 0) {
+            firstPageIdle_ = g_idle_add_once(
+                [](gpointer data) {
+                    auto* app = static_cast<LinuxApp*>(data);
+                    app->firstPageIdle_ = 0;
+                    app->MaybeCheckForUpdate();
+                },
+                this);
+        }
     }
     // Paths are shown by their display names (valid UTF-8 whatever the
     // file system bytes) and opened back by index.
@@ -1309,13 +1343,24 @@ void LinuxApp::MaybeCheckForUpdate() {
     if (!updateRules_.mayCheck || !updateEnabled_ || !firstPageShown_ || updateStarted_) {
         return;
     }
+    // Another process may have checked, or turned the check off, meanwhile.
+    if (!ReloadUpdateValues() || !updateEnabled_) {
+        return;
+    }
     const std::int64_t now = UpdateClock();
     if (!update::CheckIsDue(now, updateLastCheck_)) {
         return;
     }
-    updateStarted_ = true;
+    // The time is saved before the request; if it does not stick, there is
+    // no request, or every launch would make one.
+    const std::int64_t previous = updateLastCheck_;
     updateLastCheck_ = now;
-    SaveUpdateValues();
+    if (!WriteUpdateValue("LastCheck")) {
+        updateLastCheck_ = previous;
+        return;
+    }
+    updateStarted_ = true;
+    updateRequestGeneration_ = updateGeneration_;
     if (TimingEnabled()) {
         TraceTiming("update-check-started");
     }
@@ -1336,8 +1381,29 @@ void LinuxApp::MaybeCheckForUpdate() {
 // one GET with a fixed User-Agent and Accept header: no cookie jar, no
 // cache, no redirect followed. Reading stops once the answer passes
 // kMaximumResponseBytes, and such an answer is dropped.
-void LinuxApp::OnUpdateRequest(GTask* task, gpointer, gpointer data, GCancellable* cancel) {
+void LinuxApp::OnUpdateRequest(GTask* task, gpointer, gpointer data, GCancellable* taskCancel) {
     const auto* request = static_cast<UpdateRequest*>(data);
+    // libsoup's timeout is for each pause; this deadline is for the whole
+    // request. A timer on the main loop cancels it after kTimeoutSeconds,
+    // and closing LeanDoc (taskCancel) cancels it too.
+    GCancellable* cancel = g_cancellable_new();
+    const gulong chained =
+        taskCancel != nullptr
+            ? g_cancellable_connect(taskCancel,
+                                    G_CALLBACK(+[](GCancellable*, gpointer deadline) {
+                                        g_cancellable_cancel(G_CANCELLABLE(deadline));
+                                    }),
+                                    cancel, nullptr)
+            : 0;
+    GSource* timer = g_timeout_source_new_seconds(update::kTimeoutSeconds);
+    g_source_set_callback(
+        timer,
+        [](gpointer deadline) -> gboolean {
+            g_cancellable_cancel(G_CANCELLABLE(deadline));
+            return G_SOURCE_REMOVE;
+        },
+        g_object_ref(cancel), g_object_unref);
+    g_source_attach(timer, nullptr);
     SoupSession* session = soup_session_new_with_options(
         "user-agent", update::kUserAgent, "timeout", update::kTimeoutSeconds, nullptr);
     SoupMessage* message = soup_message_new("GET", request->url.c_str());
@@ -1376,6 +1442,12 @@ void LinuxApp::OnUpdateRequest(GTask* task, gpointer, gpointer data, GCancellabl
         g_object_unref(message);
     }
     g_object_unref(session);
+    g_source_destroy(timer);
+    g_source_unref(timer);
+    if (chained != 0) {
+        g_cancellable_disconnect(taskCancel, chained);
+    }
+    g_object_unref(cancel);
     g_task_return_pointer(task, body, [](gpointer value) {
         delete static_cast<std::string*>(value);
     });
@@ -1402,11 +1474,14 @@ void LinuxApp::FinishUpdateCheck(const std::string* body) {
         TraceTiming("update-check-finished",
                     "found=" + (found ? update::VersionString(*found) : std::string("none")));
     }
-    // A check the user turned off while it was in flight keeps nothing.
-    if (!found || !updateEnabled_) {
+    // A check the user turned off while it was in flight keeps nothing, even
+    // if it is on again now.
+    if (!found || !updateEnabled_ || updateRequestGeneration_ != updateGeneration_) {
         return;
     }
     updateFound_ = found;
+    // A version dismissed in another process meanwhile is not shown.
+    ReloadUpdateValues();
     SendUpdate();
 }
 
@@ -1431,7 +1506,7 @@ void LinuxApp::DismissUpdate(std::string_view version) {
     }
     updateDismissed_ = update::VersionString(*updateFound_);
     updateFound_.reset();
-    SaveUpdateValues();
+    WriteUpdateValue("Dismissed");
 }
 
 void LinuxApp::LoadSettings() {
@@ -1531,29 +1606,50 @@ void LinuxApp::SaveSettings() const {
         recent.push_back(uri.c_str());
     }
     g_key_file_set_string_list(settings, "Reader", "Recent", recent.data(), recent.size());
-    if (updateRules_.values == update::UpdateValues::UserSettings) {
-        WriteUpdateValues(settings, updateEnabled_, updateLastCheck_, updateDismissed_);
-    }
+    // The [Updates] group is not written here: each update value is written
+    // alone when it changes (WriteUpdateValue).
     WriteKeyFile(settings, settingsPath);
     g_key_file_unref(settings);
 }
 
-void LinuxApp::SaveUpdateValues() const {
-    switch (updateRules_.values) {
-        case update::UpdateValues::UserSettings:
-            SaveSettings();
-            break;
-        case update::UpdateValues::TestStore: {
-            GKeyFile* store = g_key_file_new();
-            g_key_file_load_from_file(store, updateStore_->c_str(), G_KEY_FILE_KEEP_COMMENTS, nullptr);
-            WriteUpdateValues(store, updateEnabled_, updateLastCheck_, updateDismissed_);
-            WriteKeyFile(store, *updateStore_);
-            g_key_file_unref(store);
-            break;
-        }
-        case update::UpdateValues::Memory:
-            break;
+bool LinuxApp::WriteUpdateValue(const char* key) const {
+    if (updateRules_.values == update::UpdateValues::Memory || smokeTest_) {
+        return true;
     }
+    const std::filesystem::path path = updateRules_.values == update::UpdateValues::TestStore
+                                           ? std::filesystem::path(*updateStore_)
+                                           : SettingsFilePath();
+    GKeyFile* file = g_key_file_new();
+    bool written = false;
+    if (LoadKeyFile(file, path)) {
+        if (g_strcmp0(key, "Check") == 0) {
+            g_key_file_set_boolean(file, "Updates", "Check", updateEnabled_ ? TRUE : FALSE);
+        } else if (g_strcmp0(key, "LastCheck") == 0) {
+            g_key_file_set_int64(file, "Updates", "LastCheck", updateLastCheck_);
+        } else {
+            g_key_file_set_string(file, "Updates", "Dismissed", updateDismissed_.c_str());
+        }
+        written = WriteKeyFile(file, path);
+    }
+    g_key_file_unref(file);
+    return written;
+}
+
+bool LinuxApp::ReloadUpdateValues() {
+    if (updateRules_.values == update::UpdateValues::Memory) {
+        return true;
+    }
+    const std::filesystem::path path = updateRules_.values == update::UpdateValues::TestStore
+                                           ? std::filesystem::path(*updateStore_)
+                                           : SettingsFilePath();
+    GKeyFile* file = g_key_file_new();
+    const bool loaded = LoadKeyFile(file, path);
+    if (loaded) {
+        updateDismissed_.clear();
+        ReadUpdateValues(file, &updateEnabled_, &updateLastCheck_, &updateDismissed_);
+    }
+    g_key_file_unref(file);
+    return loaded;
 }
 
 void LinuxApp::AddRecent(const std::filesystem::path& path) {

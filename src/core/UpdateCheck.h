@@ -134,9 +134,10 @@ inline std::optional<Version> NewerRelease(std::string_view body, const Version&
 }
 
 // Where LeanDoc was installed from, as far as it can be told for certain.
-// Only the Store, winget, Scoop, and Chocolatey are told apart; anything
-// else (the ZIP, install.ps1, the .deb, the macOS ZIP) is Unknown.
-enum class InstallSource { Unknown, Store, Winget, Scoop, Chocolatey };
+// Only the Store, winget, Scoop (per user or global), and Chocolatey are
+// told apart; anything else (the ZIP, install.ps1, the .deb, the macOS ZIP)
+// is Unknown.
+enum class InstallSource { Unknown, Store, Winget, Scoop, ScoopGlobal, Chocolatey };
 
 inline const char* InstallSourceName(InstallSource source) {
     switch (source) {
@@ -146,6 +147,8 @@ inline const char* InstallSourceName(InstallSource source) {
             return "winget";
         case InstallSource::Scoop:
             return "scoop";
+        case InstallSource::ScoopGlobal:
+            return "scoop-global";
         case InstallSource::Chocolatey:
             return "chocolatey";
         default:
@@ -160,13 +163,17 @@ inline bool CheckAvailable(InstallSource source) {
 }
 
 // The command that updates a package manager install, shown instead of the
-// release page button. Empty when the source is not known for certain.
+// release page button. Empty when the source is not known for certain. A
+// global Scoop install needs --global (scoop update's own help:
+// "-g, --global  Update a globally installed app").
 inline const char* UpgradeCommand(InstallSource source) {
     switch (source) {
         case InstallSource::Winget:
             return "winget upgrade abooodbah.LeanDoc";
         case InstallSource::Scoop:
             return "scoop update leandoc";
+        case InstallSource::ScoopGlobal:
+            return "scoop update leandoc --global";
         case InstallSource::Chocolatey:
             return "choco upgrade leandoc -y";
         default:
@@ -200,6 +207,8 @@ inline bool StartsWith(std::string_view text, std::string_view prefix) {
 struct WindowsInstall {
     bool packaged = false;
     std::string executable;
+    std::string localAppData;        // %LOCALAPPDATA%
+    std::string programFiles;        // %ProgramFiles%
     std::string chocolateyRoot;     // %ChocolateyInstall%
     bool chocolateyPackageFile = false;  // <root>\lib\leandoc\leandoc.nupkg exists
     std::string scoopRoot;          // %SCOOP%, or %USERPROFILE%\scoop
@@ -207,8 +216,9 @@ struct WindowsInstall {
     bool scoopManifestFile = false;  // Scoop's manifest.json exists beside the executable
 };
 
-// The executable's folder under <root>\apps\leandoc\, as Scoop installs it.
-inline bool UnderScoopApp(std::string_view executable, std::string_view root) {
+// Whether `executable` lies under <root>\<below>, compared as Windows
+// compares paths. An empty root matches nothing.
+inline bool UnderFolder(std::string_view executable, std::string_view root, std::string_view below) {
     if (root.empty()) {
         return false;
     }
@@ -216,31 +226,34 @@ inline bool UnderScoopApp(std::string_view executable, std::string_view root) {
     if (prefix.back() != '\\') {
         prefix += '\\';
     }
-    return StartsWith(FoldWindowsPath(executable), prefix + "apps\\leandoc\\");
+    return StartsWith(FoldWindowsPath(executable), prefix + FoldWindowsPath(below));
+}
+
+// The executable's folder under <root>\apps\leandoc\, as Scoop installs it.
+inline bool UnderScoopApp(std::string_view executable, std::string_view root) {
+    return UnderFolder(executable, root, "apps\\leandoc\\");
 }
 
 inline InstallSource ClassifyWindowsInstall(const WindowsInstall& install) {
     if (install.packaged) {
         return InstallSource::Store;
     }
-    const std::string executable = FoldWindowsPath(install.executable);
-    // winget extracts a portable ZIP to ...\WinGet\Packages\<id>_<source>\.
-    if (executable.find("\\microsoft\\winget\\packages\\abooodbah.leandoc_") != std::string::npos ||
-        executable.find("\\winget\\packages\\abooodbah.leandoc_") != std::string::npos) {
+    // winget extracts a portable ZIP to <id>_<source>\ under
+    // %LOCALAPPDATA%\Microsoft\WinGet\Packages (per user) or
+    // %ProgramFiles%\WinGet\Packages (machine wide), and nowhere else.
+    if (UnderFolder(install.executable, install.localAppData,
+                    "Microsoft\\WinGet\\Packages\\abooodbah.LeanDoc_") ||
+        UnderFolder(install.executable, install.programFiles, "WinGet\\Packages\\abooodbah.LeanDoc_")) {
         return InstallSource::Winget;
     }
-    if (!install.chocolateyRoot.empty() && install.chocolateyPackageFile) {
-        std::string prefix = FoldWindowsPath(install.chocolateyRoot);
-        if (prefix.back() != '\\') {
-            prefix += '\\';
-        }
-        if (StartsWith(executable, prefix + "lib\\leandoc\\")) {
-            return InstallSource::Chocolatey;
-        }
+    if (install.chocolateyPackageFile && UnderFolder(install.executable, install.chocolateyRoot, "lib\\leandoc\\")) {
+        return InstallSource::Chocolatey;
     }
-    if (install.scoopManifestFile && (UnderScoopApp(install.executable, install.scoopRoot) ||
-                                      UnderScoopApp(install.executable, install.scoopGlobalRoot))) {
+    if (install.scoopManifestFile && UnderScoopApp(install.executable, install.scoopRoot)) {
         return InstallSource::Scoop;
+    }
+    if (install.scoopManifestFile && UnderScoopApp(install.executable, install.scoopGlobalRoot)) {
+        return InstallSource::ScoopGlobal;
     }
     return InstallSource::Unknown;
 }
@@ -320,6 +333,23 @@ inline std::optional<LocalEndpoint> ParseTestEndpoint(std::string_view url) {
 constexpr std::string_view kTestUrlFlag = "--update-check-url=";
 constexpr std::string_view kTestNowFlag = "--update-check-now=";
 constexpr std::string_view kTestStoreFlag = "--update-check-store=";
+
+// Whether an argument (before "--") names a test hook, whatever its value:
+// --smoke-test, --trace-timing, --exit-after-render and --test-script, alone
+// or with "=", and every --update-check-* flag. A mistyped hook such as
+// --exit-after-render=3s is still test mode, so it never uses the user's
+// update values or checks.
+inline bool IsTestHookArgument(std::string_view argument) {
+    for (const std::string_view name : {std::string_view("--smoke-test"), std::string_view("--trace-timing"),
+                                        std::string_view("--exit-after-render"),
+                                        std::string_view("--test-script")}) {
+        if (argument == name || (StartsWith(argument, name) && argument.size() > name.size() &&
+                                 argument[name.size()] == '=')) {
+            return true;
+        }
+    }
+    return StartsWith(argument, "--update-check-");
+}
 
 // Where a launch keeps the update values (the setting, the time of the last
 // check, the dismissed version).
