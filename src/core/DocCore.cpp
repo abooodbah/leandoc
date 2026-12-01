@@ -549,6 +549,9 @@ private:
 
         std::unordered_set<std::string> usedIds;
         detail::SanitizePart(part->document, keptIds, usedIds);
+        if (role == Role::Main || role == Role::Story) {
+            tally_.drawnEquations += detail::CountCarriers(part->document);
+        }
 
         if (role == Role::Main) {
             const detail::StyleTable styles = detail::ReadStyles(styles_ ? &styles_->document : nullptr);
@@ -956,14 +959,21 @@ const char* FeatureCode(Feature feature) {
 //   MathML, from every Office Math object (acc, bar, borderBox, box, d,
 //   eqArr, f, func, groupChr, limLow, limUpp, m, nary, phant, rad, sPre,
 //   sSub, sSubSup, sSup) and run, with Word's defaults for any missing
-//   property or argument element. docx-preview never sees an equation: the
-//   core moves each one it reports as drawn into a numbered run that
+//   property or argument element. docx-preview never reads an equation:
+//   the core moves each one it reports as drawn into a numbered run that
 //   docx-preview draws as "[Equation]", and the reader replaces that run
-//   (AnalyzeStory in Word.cpp). An equation counts when it holds anything
-//   else (a field, a picture, or an element outside Office Math), or sits
-//   where docx-preview reads no run (outside a paragraph, or in w:dir,
-//   w:bdo, w:customXml, or w:fldSimple). It then shows an "[Equation]"
-//   marker. An equation in a tracked deletion is removed and not counted.
+//   (AnalyzeStory in Word.cpp). This includes the copy in an mc:Fallback,
+//   such as a text box's VML fallback, which is the copy docx-preview
+//   shows; only the mc:Choice copy is counted. An equation counts when it
+//   holds anything else (a field, a picture, or an element outside Office
+//   Math), or sits where docx-preview reads no run (outside a paragraph,
+//   or in w:dir, w:bdo, w:customXml, or w:fldSimple). It then shows an
+//   "[Equation]" marker. An equation in a tracked deletion is removed and
+//   not counted, and so is a run or object deleted inside an equation.
+//   Carrier runs and numbers already in a document are not trusted: one in
+//   the carrier's exact form is unwrapped and carried again, and every
+//   other carrier style is removed. If the reader still cannot draw a
+//   carrier, it counts that marker in the fidelity bar itself.
 // - Shape: docx-preview draws v:rect, v:oval, and v:line, also from a VML
 //   fallback. v:shape becomes an empty SVG group, and DrawingML shapes,
 //   groups, and locked canvases are not drawn. Only the drawn VML forms

@@ -337,6 +337,25 @@
   // Elements whose content is drawn as if they were not there.
   var W_CONTAINERS = /^(ins|moveTo|smartTag|customXml|hyperlink|sdtContent|fldSimple)$/;
 
+  // At most this many tokens and objects in one equation. A larger one is
+  // not drawn: it keeps its marker, and the reader counts it in the
+  // fidelity bar. The recursion depth needs no bound of its own: the core
+  // refuses XML nested deeper than its limit.
+  var MAXIMUM_NODES = 20000;
+
+  function spend(context, count) {
+    context.budget.left -= count;
+    if (context.budget.left < 0) {
+      throw new Error("The equation is too large to draw.");
+    }
+  }
+
+  function append(target, items) {
+    for (var index = 0; index < items.length; index += 1) {
+      target.push(items[index]);
+    }
+  }
+
   // The content of an argument (m:e, m:num, m:sub, ...) or of m:oMath, as a
   // list of trees.
   function content(element, context) {
@@ -352,9 +371,12 @@
           if (look.lineBreak && context.lines && result.length) {
             context.lines.push(result.splice(0, result.length));
           }
-          result.push.apply(result, runTokens(runText(child), look, context));
+          var text = runText(child);
+          spend(context, text.length);
+          append(result, runTokens(text, look, context));
           return;
         }
+        spend(context, 1);
         var converted = convertObject(child, context);
         if (converted) {
           result.push(converted);
@@ -364,16 +386,17 @@
       if (isW(child)) {
         if (name === "r") {
           // A text run inside an equation is plain text, as in Word.
-          var text = runText(child);
-          if (text) {
-            result.push(token("mtext", text, null, withStyle(runStyle(child).style)));
+          var plain = runText(child);
+          spend(context, 1);
+          if (plain) {
+            result.push(token("mtext", plain, null, withStyle(runStyle(child).style)));
           }
         } else if (W_CONTAINERS.test(name)) {
-          result.push.apply(result, content(child, context));
+          append(result, content(child, context));
         } else if (name === "sdt") {
           var inner = wChild(child, "sdtContent");
           if (inner) {
-            result.push.apply(result, content(inner, context));
+            append(result, content(inner, context));
           }
         }
         // w:del, w:moveFrom, and place markers draw nothing.
@@ -638,6 +661,7 @@
 
   function convertEquation(element, settings) {
     var context = {
+      budget: { left: MAXIMUM_NODES },
       integralLimits: settings.integralLimits || "subSup",
       naryLimits: settings.naryLimits || "undOvr",
       functionName: false,
@@ -685,6 +709,23 @@
       settings.justification = valueOf(mChild(properties, "defJc")) || undefined;
     }
     return settings;
+  }
+
+  // A carrier's style sits in the w:rPr of a w:r that no equation holds.
+  // The core writes no other; one inside an equation, which a document
+  // could hold, never names a carrier.
+  function isCarrierStyle(rStyle) {
+    var properties = rStyle.parentNode;
+    var run = properties && properties.parentNode;
+    if (!isW(properties) || properties.localName !== "rPr" || !isW(run) || run.localName !== "r") {
+      return false;
+    }
+    for (var ancestor = run.parentNode; ancestor && ancestor.nodeType === 1; ancestor = ancestor.parentNode) {
+      if (isM(ancestor) && (ancestor.localName === "oMath" || ancestor.localName === "oMathPara")) {
+        return false;
+      }
+    }
+    return true;
   }
 
   function carrierEquation(rStyle) {
@@ -752,7 +793,7 @@
       W_NAMESPACES.forEach(function (namespace) {
         Array.prototype.forEach.call(xml.getElementsByTagNameNS(namespace, "rStyle"), function (rStyle) {
           var match = CARRIER_STYLE.exec(valueOf(rStyle) || "");
-          if (match) {
+          if (match && !(match[1] in equations) && isCarrierStyle(rStyle)) {
             equations[match[1]] = carrierEquation(rStyle);
             found = true;
           }
@@ -853,8 +894,38 @@
 
   // The text to copy for a selection that holds part of an equation, or
   // null when it holds none. A web view copies MathML as one line per token,
-  // in the italic letters it draws; this copies each paragraph on a line,
-  // and an equation as the characters it holds, as find reads them.
+  // in the italic letters it draws; this copies an equation as the
+  // characters it holds, as find reads them, each block and line break on a
+  // line of its own, and leaves out what the document hides.
+  var BLOCK = /^(P|LI|TR|DIV|TABLE|SECTION|ARTICLE|HEADER|FOOTER|H[1-6]|OL|UL)$/;
+
+  function copyText(node, lines) {
+    if (node.nodeType === 3) {
+      lines[lines.length - 1] += node.nodeValue;
+      return;
+    }
+    if (node.nodeType !== 1 && node.nodeType !== 11) {
+      return;
+    }
+    if (node.nodeType === 1 && (node.hasAttribute("hidden") || (node.style && node.style.display === "none"))) {
+      return;
+    }
+    if (node.nodeName === "BR") {
+      lines.push("");
+      return;
+    }
+    var block = node.nodeType === 1 && BLOCK.test(node.nodeName);
+    if (block && lines[lines.length - 1] !== "") {
+      lines.push("");
+    }
+    for (var child = node.firstChild; child; child = child.nextSibling) {
+      copyText(child, lines);
+    }
+    if (block && lines[lines.length - 1] !== "") {
+      lines.push("");
+    }
+  }
+
   function selectionText(range) {
     var container = range && range.commonAncestorContainer;
     var element = container && (container.nodeType === 1 ? container : container.parentNode);
@@ -868,16 +939,12 @@
     if (!touched) {
       return null;
     }
-    var fragment = range.cloneContents();
-    var paragraphs = Array.prototype.filter.call(fragment.querySelectorAll("p"), function (paragraph) {
-      return !(paragraph.parentElement && paragraph.parentElement.closest("p"));
-    });
-    if (!paragraphs.length) {
-      return fragment.textContent;
+    var lines = [""];
+    copyText(range.cloneContents(), lines);
+    while (lines.length > 1 && lines[lines.length - 1] === "") {
+      lines.pop();
     }
-    return paragraphs.map(function (paragraph) {
-      return paragraph.textContent;
-    }).join("\n");
+    return lines.join("\n");
   }
 
   return {

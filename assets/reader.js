@@ -829,6 +829,11 @@
   // A selection that holds an equation copies its characters, not the
   // web view's line per MathML token (LeanDocMath.selectionText).
   function copyEquations(event) {
+    // Once loaded, the listener stays; it returns at once for a document
+    // without equations.
+    if (!packageCache || !packageCache.equations) {
+      return;
+    }
     var selection = window.getSelection();
     if (!selection || !selection.rangeCount || selection.isCollapsed || !event.clipboardData) {
       return;
@@ -843,6 +848,47 @@
     event.clipboardData.setData("text/plain", text);
     event.clipboardData.setData("text/html", holder.innerHTML);
     event.preventDefault();
+  }
+
+  // An equation the core handed over but the page could not draw (the
+  // equation code did not load or failed, or the equation was too large)
+  // keeps its "[Equation]" marker: a carrier run docx-preview rendered with
+  // its style, or a placeholder left in place. The fidelity bar counts each
+  // one as not displayed, so the bar stays true. A header's or footer's
+  // copy on every page counts once.
+  function countMissedEquations() {
+    var seen = new Set();
+    var count = 0;
+    elements.docBody.querySelectorAll('span[id^="ld-math-"], span[class*="leandocequation" i]').forEach(function (node) {
+      var repeated = node.closest("header, footer");
+      if (repeated) {
+        var key = repeated.nodeName + " " + (node.id || node.className);
+        if (seen.has(key)) {
+          return;
+        }
+        seen.add(key);
+      }
+      count += 1;
+    });
+    return count;
+  }
+
+  function withMissedEquations(report, missed) {
+    if (!missed) {
+      return report;
+    }
+    var features = (Array.isArray(report.features) ? report.features : []).map(function (feature) {
+      return Object.assign({}, feature);
+    });
+    var equation = features.filter(function (feature) {
+      return feature && feature.code === "equation";
+    })[0];
+    if (equation) {
+      equation.count = (Number(equation.count) || 0) + missed;
+    } else {
+      features.push({ code: "equation", count: missed, notDisplayed: true, singular: "equation", plural: "equations" });
+    }
+    return Object.assign({}, report, { features: features });
   }
 
   // Swaps the rendered placeholders for their equations, before the pages
@@ -4997,6 +5043,8 @@
     setControlsEnabled(true);
     updateViewButtons();
     buildOutline(expected.report);
+    expected.fidelityReport = hasEquations(expected.report)
+      ? withMissedEquations(expected.report, countMissedEquations()) : null;
     updateFidelity(firstRender);
     applyZoom(false);
     elements.docBody.setAttribute("aria-busy", "false");
@@ -5204,7 +5252,8 @@
   }
 
   function updateFidelity(firstRender) {
-    var info = current && current.report ? Wording.describeFidelity(current.report, language) : null;
+    var report = current && (current.fidelityReport || current.report);
+    var info = report ? Wording.describeFidelity(report, language) : null;
     if (!info) {
       elements.fidelityBar.hidden = true;
       return;

@@ -428,13 +428,6 @@ private:
         return InParagraph(up) ? MathPlace::Drawn : MathPlace::NotDrawn;
     }
 
-    // The mc:Choice of a carrier run AnalyzeStory wrote.
-    bool InCarrier(pugi::xml_node math) const {
-        return Ancestor(0).Is(Ns::Mc, "Choice") && Ancestor(1).Is(Ns::Mc, "AlternateContent") &&
-               Ancestor(2).Is(Ns::W, "r") &&
-               std::strcmp(math.parent().attribute("Requires").value(), "ldmath") == 0;
-    }
-
     // True when the reader draws every part of this equation: each element
     // outside property elements is one IsDrawnMathElement or
     // IsDrawnMathWordElement names.
@@ -488,7 +481,14 @@ private:
         scope_.Push(element);
         const QName name = scope_.Element(element);
         ancestors_.push_back(name);
+        if (fallbackDepth_ > 0) {
+            WalkFallback(element, name);
+            ancestors_.pop_back();
+            scope_.Pop(mark);
+            return;
+        }
         bool descend = true;
+        bool fallback = false;
         bool enteredMath = false;
         bool enteredObject = false;
         bool alternate = false;
@@ -535,7 +535,7 @@ private:
                 }
                 break;
             case Ns::Mc:
-                descend = std::strcmp(name.local, "Fallback") != 0;
+                fallback = std::strcmp(name.local, "Fallback") == 0;
                 alternate = std::strcmp(name.local, "AlternateContent") == 0;
                 break;
             case Ns::Wps:
@@ -591,16 +591,7 @@ private:
             case Ns::M:
                 if (std::strcmp(name.local, "oMath") == 0 ||
                     std::strcmp(name.local, "oMathPara") == 0) {
-                    if (mathDepth_ == 0 && InCarrier(element)) {
-                        // A sanitized package opened again: the equation is
-                        // in its carrier already.
-                        if (IsMathDrawn(element)) {
-                            ++tally_.drawnEquations;
-                        } else {
-                            tally_.Add(Feature::Equation);
-                            undrawnMath_.push_back(element);
-                        }
-                    } else if (mathDepth_ == 0) {
+                    if (mathDepth_ == 0) {
                         const MathPlace place = PlaceMath();
                         if (place == MathPlace::Drawn && IsMathDrawn(element)) {
                             drawnMath_.push_back(element);
@@ -627,6 +618,7 @@ private:
         if (descend) {
             mathDepth_ += enteredMath ? 1 : 0;
             objectDepth_ += enteredObject ? 1 : 0;
+            fallbackDepth_ += fallback ? 1 : 0;
             for (pugi::xml_node child = element.first_child(); child;
                  child = child.next_sibling()) {
                 if (child.type() == pugi::node_element) {
@@ -635,6 +627,7 @@ private:
             }
             mathDepth_ -= enteredMath ? 1 : 0;
             objectDepth_ -= enteredObject ? 1 : 0;
+            fallbackDepth_ -= fallback ? 1 : 0;
         }
         if (alternate) {
             CreditFallback(element, textBoxesBefore, shapesBefore);
@@ -642,6 +635,27 @@ private:
         vmlDrawn_ = vmlDrawnBefore;
         ancestors_.pop_back();
         scope_.Pop(mark);
+    }
+
+    // Inside an mc:Fallback, which repeats its mc:Choice, nothing is counted.
+    // Its equations are rewritten all the same: in a run, docx-preview draws
+    // the fallback (a text box's VML copy), and must never read an equation.
+    // The copy in the mc:Choice carries the count.
+    void WalkFallback(pugi::xml_node element, const QName& name) {
+        if (name.Is(Ns::M, "oMath") || name.Is(Ns::M, "oMathPara")) {
+            const MathPlace place = PlaceMath();
+            if (place == MathPlace::Drawn && IsMathDrawn(element)) {
+                drawnMath_.push_back(element);
+            } else if (place != MathPlace::Deleted) {
+                undrawnMath_.push_back(element);
+            }
+            return;
+        }
+        for (pugi::xml_node child = element.first_child(); child; child = child.next_sibling()) {
+            if (child.type() == pugi::node_element) {
+                Walk(child);
+            }
+        }
     }
 
     const ExternalIds& externalIds_;
@@ -653,6 +667,7 @@ private:
     std::vector<QName> ancestors_;  // the current element is last
     int mathDepth_ = 0;
     int objectDepth_ = 0;
+    int fallbackDepth_ = 0;
     bool vmlDrawn_ = false;
 };
 
@@ -747,6 +762,47 @@ private:
             }
         }
         return {};
+    }
+
+    // The first element child of `element` named m:`local`, or none.
+    pugi::xml_node MathChild(pugi::xml_node element, std::string_view local) {
+        for (pugi::xml_node child = element.first_child(); child; child = child.next_sibling()) {
+            if (child.type() != pugi::node_element) {
+                continue;
+            }
+            const std::size_t mark = scope_.Mark();
+            scope_.Push(child);
+            const QName name = scope_.Element(child);
+            const bool found = name.ns == Ns::M && local == name.local;
+            scope_.Pop(mark);
+            if (found) {
+                return child;
+            }
+        }
+        return {};
+    }
+
+    // A tracked deletion inside an equation marks a run in its w:rPr, and an
+    // object in the m:ctrlPr of its property element. Accepted, either goes,
+    // as deleted text does everywhere else; the marker alone would be
+    // removed and the deleted text shown.
+    bool MathIsDeleted(pugi::xml_node element, const QName& name) {
+        const std::size_t mark = scope_.Mark();
+        pugi::xml_node marks;
+        if (std::strcmp(name.local, "r") == 0) {
+            marks = WordChild(element, "rPr");
+        } else if (pugi::xml_node properties =
+                       MathChild(element, std::string(name.local) + "Pr")) {
+            scope_.Push(properties);
+            marks = MathChild(properties, "ctrlPr");
+        }
+        bool deleted = false;
+        if (marks) {
+            scope_.Push(marks);
+            deleted = WordChild(marks, "del") || WordChild(marks, "moveFrom");
+        }
+        scope_.Pop(mark);
+        return deleted;
     }
 
     // True when `element` holds nothing that shows once tracked changes are
@@ -859,6 +915,8 @@ private:
                 return std::strcmp(name.local, "AlternateContent") == 0
                            ? Action::Alternate
                            : Action::Keep;
+            case Ns::M:
+                return MathIsDeleted(element, name) ? Action::Remove : Action::Keep;
             case Ns::W14:
                 return std::strcmp(name.local, "contentPart") == 0 ? Action::Remove
                                                                     : Action::Keep;
@@ -1627,6 +1685,173 @@ private:
     bool firstParagraphBidi_ = false;
 };
 
+// Carrier runs and their numbers are the core's own (AnalyzeStory). Before
+// a part is analysed, any it already holds go: a run in exactly the
+// carrier's form (from a sanitized package opened again) is replaced by its
+// mc:Choice content, which is then analysed like any other, and every other
+// "LeanDocEquation<n>" run style is removed, which leaves a look-alike as an
+// ordinary mc:AlternateContent whose fallback is what shows. The numbers
+// the reader sees are therefore always the core's, unique in the part.
+bool IsCarrierStyle(std::string_view value) {
+    constexpr std::string_view kPrefix = "LeanDocEquation";
+    return value.size() > kPrefix.size() && value.compare(0, kPrefix.size(), kPrefix) == 0;
+}
+
+constexpr const char* kCarrierNamespaceUri = "urn:leandoc:math";
+
+class CarrierCleaner final {
+public:
+    void Run(pugi::xml_document& document) {
+        if (pugi::xml_node root = document.document_element()) {
+            Walk(root);
+        }
+        for (pugi::xml_node style : styles_) {
+            style.parent().remove_child(style);
+        }
+        for (const auto& carrier : carriers_) {
+            pugi::xml_node run = carrier.first;
+            pugi::xml_node parent = run.parent();
+            if (!parent) {
+                continue;
+            }
+            std::vector<pugi::xml_node> content;
+            for (pugi::xml_node child = carrier.second.first_child(); child;
+                 child = child.next_sibling()) {
+                content.push_back(child);
+            }
+            for (pugi::xml_node child : content) {
+                parent.insert_move_before(child, run);
+            }
+            parent.remove_child(run);
+        }
+    }
+
+private:
+    void Walk(pugi::xml_node element) {
+        const std::size_t mark = scope_.Mark();
+        scope_.Push(element);
+        const QName name = scope_.Element(element);
+        if (name.Is(Ns::W, "rStyle") &&
+            IsCarrierStyle(FindAttribute(scope_, element, Ns::W, "val").value())) {
+            pugi::xml_node choice = ancestors_.size() >= 2 &&
+                                            ancestors_[ancestors_.size() - 1].Is(Ns::W, "rPr") &&
+                                            ancestors_[ancestors_.size() - 2].Is(Ns::W, "r")
+                                        ? CarrierChoice(element.parent().parent())
+                                        : pugi::xml_node();
+            if (choice) {
+                carriers_.emplace_back(element.parent().parent(), choice);
+            } else {
+                styles_.push_back(element);
+            }
+        }
+        ancestors_.push_back(name);
+        for (pugi::xml_node child = element.first_child(); child; child = child.next_sibling()) {
+            if (child.type() == pugi::node_element) {
+                Walk(child);
+            }
+        }
+        ancestors_.pop_back();
+        scope_.Pop(mark);
+    }
+
+    // The mc:Choice of a carrier run: an mc:AlternateContent child whose
+    // mc:Choice requires "ldmath", bound to the core's own namespace, and
+    // whose mc:Fallback is the "[Equation]" marker and nothing else.
+    pugi::xml_node CarrierChoice(pugi::xml_node run) {
+        for (pugi::xml_node alternate = run.first_child(); alternate;
+             alternate = alternate.next_sibling()) {
+            if (alternate.type() != pugi::node_element) {
+                continue;
+            }
+            const std::size_t mark = scope_.Mark();
+            scope_.Push(alternate);
+            pugi::xml_node found;
+            if (scope_.Element(alternate).Is(Ns::Mc, "AlternateContent") &&
+                BindsCarrierNamespace(alternate) && HasMarkerFallback(alternate)) {
+                for (pugi::xml_node choice = alternate.first_child(); choice && !found;
+                     choice = choice.next_sibling()) {
+                    if (choice.type() != pugi::node_element) {
+                        continue;
+                    }
+                    const std::size_t inner = scope_.Mark();
+                    scope_.Push(choice);
+                    if (scope_.Element(choice).Is(Ns::Mc, "Choice") &&
+                        std::strcmp(choice.attribute("Requires").value(), "ldmath") == 0) {
+                        found = choice;
+                    }
+                    scope_.Pop(inner);
+                }
+            }
+            scope_.Pop(mark);
+            if (found) {
+                return found;
+            }
+        }
+        return {};
+    }
+
+    bool HasMarkerFallback(pugi::xml_node alternate) {
+        bool marker = false;
+        for (pugi::xml_node part = alternate.first_child(); part; part = part.next_sibling()) {
+            if (part.type() != pugi::node_element) {
+                continue;
+            }
+            const std::size_t mark = scope_.Mark();
+            scope_.Push(part);
+            if (scope_.Element(part).Is(Ns::Mc, "Fallback")) {
+                std::size_t elements = 0;
+                pugi::xml_node only;
+                for (pugi::xml_node child = part.first_child(); child; child = child.next_sibling()) {
+                    if (child.type() == pugi::node_element) {
+                        ++elements;
+                        only = child;
+                    }
+                }
+                if (elements == 1) {
+                    scope_.Push(only);
+                    marker = scope_.Element(only).Is(Ns::W, "t") &&
+                             std::strcmp(only.text().get(), "[Equation]") == 0;
+                }
+            }
+            scope_.Pop(mark);
+        }
+        return marker;
+    }
+
+    static bool BindsCarrierNamespace(pugi::xml_node node) {
+        for (; node; node = node.parent()) {
+            if (pugi::xml_attribute binding = node.attribute("xmlns:ldmath")) {
+                return std::strcmp(binding.value(), kCarrierNamespaceUri) == 0;
+            }
+        }
+        return false;
+    }
+
+    NsScope scope_;
+    std::vector<QName> ancestors_;
+    std::vector<pugi::xml_node> styles_;
+    std::vector<std::pair<pugi::xml_node, pugi::xml_node>> carriers_;
+};
+
+// Every carrier style left after AnalyzeStory is the core's own.
+std::uint32_t CountCarrierStyles(NsScope& scope, pugi::xml_node element) {
+    std::uint32_t count = 0;
+    for (pugi::xml_node child = element.first_child(); child; child = child.next_sibling()) {
+        if (child.type() != pugi::node_element) {
+            continue;
+        }
+        const std::size_t mark = scope.Mark();
+        scope.Push(child);
+        if (scope.Element(child).Is(Ns::W, "rStyle") &&
+            IsCarrierStyle(FindAttribute(scope, child, Ns::W, "val").value())) {
+            ++count;
+        }
+        count += CountCarrierStyles(scope, child);
+        scope.Pop(mark);
+    }
+    return count;
+}
+
 std::uint32_t CountIn(NsScope& scope, pugi::xml_node element, Ns ns, const char* local) {
     std::uint32_t count = 0;
     for (pugi::xml_node child = element.first_child(); child; child = child.next_sibling()) {
@@ -1659,6 +1884,8 @@ void AnalyzeStory(
     pugi::xml_document& document,
     const ExternalIds& externalIds,
     FeatureTally& tally) {
+    CarrierCleaner cleaner;
+    cleaner.Run(document);
     std::vector<pugi::xml_node> drawnMath;
     std::vector<pugi::xml_node> undrawnMath;
     Analyzer analyzer(externalIds, tally, drawnMath, undrawnMath);
@@ -1698,8 +1925,12 @@ void AnalyzeStory(
         choice.append_attribute("Requires") = "ldmath";
         choice.append_move(math);
         alternate.append_child("mc:Fallback").append_child("w:t").text() = "[Equation]";
-        ++tally.drawnEquations;
     }
+}
+
+std::uint32_t CountCarriers(pugi::xml_document& document) {
+    NsScope scope;
+    return CountCarrierStyles(scope, document);
 }
 
 std::uint32_t CountElements(pugi::xml_document& document, Ns ns, const char* local) {
