@@ -96,9 +96,10 @@ Known gaps, left as they are: there is no lock across processes, so
 LeanDoc processes started at the same moment can each make a request (four
 processes started together made one request each, in each of four rounds;
 single instance on Linux, and on Windows for one path, makes this rarer).
-On Windows, WinHTTP's resolve, connect and send steps keep their own 30 s
-limits, so the request's thread can outlive the 30 s deadline; an answer
-that arrives after it is dropped.
+On Windows, WinHTTP's limits are for each step: name resolution,
+connecting, sending and the wait for the response each get the time left
+when the request is sent, so the request's thread can outlive the 30 s
+deadline; no answer read after it is used.
 
 ## Test mode
 
@@ -154,7 +155,7 @@ the user's choices. Its Content Security Policy is unchanged
 
 | Host | HTTP stack | Loaded |
 | --- | --- | --- |
-| Windows | WinHTTP, on a worker thread | `winhttp.dll` is delay-loaded (`/DELAYLOAD:winhttp.dll`): a launch that does not check never loads it, which `Observe-WindowsNetwork.ps1` checks |
+| Windows | WinHTTP, on a worker thread | `winhttp.dll` is delay-loaded (`/DELAYLOAD:winhttp.dll`): a launch that does not check never loads it, which `Observe-WindowsNetwork.ps1` checks. Before its first WinHTTP call the worker loads it with `LoadLibraryExW(L"winhttp.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32)`, so a `winhttp.dll` beside `LeanDoc.exe` is never used, and a failure is no answer instead of the delay-load helper's exception ending the app; `tests/Test-LeanDoc.ps1` checks the order |
 | Linux | libsoup 3, in a `GTask` worker thread | WebKitGTK already links and loads libsoup 3 in every launch (it was a dependency of `leandoc` before the check existed), so the check adds no library; its `SoupSession` is created only when a check runs |
 | macOS | `NSURLSession` (Foundation, always loaded) with an ephemeral configuration, off the main thread | The session is created only when a check runs |
 
@@ -168,11 +169,13 @@ All three:
 - follow no redirect (`WINHTTP_DISABLE_REDIRECTS`;
   `SOUP_MESSAGE_NO_REDIRECT`; the session delegate answers a redirect with
   `nil`), so a check is one request and never a second;
-- give up after 30 seconds in all (`update::kTimeoutSeconds`), not only after
-  30 seconds without data: Linux cancels the request from a 30 s timer on
-  the main loop, Windows caps the wait for the response
-  (`WINHTTP_OPTION_RECEIVE_RESPONSE_TIMEOUT`) and checks the clock while it
-  reads, and macOS sets `timeoutIntervalForResource`;
+- use no answer after a 30 s deadline (`update::kTimeoutSeconds`), not only
+  after 30 seconds without data: Linux cancels the request from a 30 s timer
+  on the main loop; macOS sets `timeoutIntervalForResource`; Windows gives
+  name resolution, connecting, sending and the wait for the response
+  (`WINHTTP_OPTION_RECEIVE_RESPONSE_TIMEOUT`) each the time left when the
+  request is sent, checks the clock while it reads, and drops an answer
+  read after the deadline (its thread can run on past it);
 - read only a 200 answer, and stop reading once it passes 1 MiB
   (`update::kMaximumResponseBytes`), dropping it; `update::NewerRelease`
   drops an answer over the limit too.
