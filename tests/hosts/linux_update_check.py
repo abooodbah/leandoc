@@ -13,7 +13,8 @@ address on 127.0.0.1 and --update-check-now with an injected clock. Checks
 - the release page button opens nothing the answer names (the host builds
   the address), and a dismissed version stays dismissed;
 - the check starts after the first page, a redirect is not followed, the
-  time is saved before the request, and a smoke test never checks.
+  time is saved before the request, a smoke test never checks, and the
+  host stops reading a 64 MiB answer soon after its first MiB.
 
 Run under a display and a D-Bus session bus:
   bash tests/usage/run-linux.sh python3 tests/hosts/linux_update_check.py BUILD_DIR
@@ -56,6 +57,9 @@ class FakeGitHub:
         self.status = 200
         self.body = b"{}"
         self.redirect = ""
+        self.stream_bytes = 0
+        self.sent = 0
+        self.aborted = False
         self.requests: list[dict] = []
         server = self
 
@@ -68,12 +72,32 @@ class FakeGitHub:
                     self.send_header("Content-Length", "0")
                     self.end_headers()
                     return
+                if server.stream_bytes:
+                    self.stream(server.stream_bytes)
+                    return
                 self.send_response(server.status)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(server.body)))
                 self.send_header("Set-Cookie", "tracker=1; Path=/")
                 self.end_headers()
                 self.wfile.write(server.body)
+
+            def stream(self, size):
+                """Sends `size` bytes, counting how many the client took."""
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(size))
+                self.end_headers()
+                chunk = b" " * 65536
+                server.sent = 0
+                server.aborted = False
+                try:
+                    while server.sent < size:
+                        self.wfile.write(chunk)
+                        server.sent += len(chunk)
+                    self.wfile.flush()
+                except OSError:
+                    server.aborted = True
 
             def log_message(self, *args):
                 pass
@@ -85,6 +109,7 @@ class FakeGitHub:
     def release(self, tag: str, draft=False, prerelease=False):
         self.status = 200
         self.redirect = ""
+        self.stream_bytes = 0
         self.body = json.dumps({
             "tag_name": tag, "draft": draft, "prerelease": prerelease,
             "html_url": "https://evil.invalid/release", "body": "Notes",
@@ -267,6 +292,19 @@ def main() -> int:
                     check(len(server.requests) == before + 1, f"{name}: one request")
                     check(not state["shown"] and state["state"] == "ready", f"{name}: nothing shown, the document stays")
                     app.quit()
+
+            # 5b. A 64 MiB answer: the host stops reading once it passes 1 MiB.
+            server.release("v" + bump(version, 2))
+            server.stream_bytes = 64 * 1024 * 1024
+            with launch(build, config, server.port, START + 15 * DAY) as app:
+                app.wait_render()
+                settled(app)
+                state = notice(app)
+                app.quit()
+            server.stream_bytes = 0
+            check(not state["shown"] and state["state"] == "ready", "a 64 MiB answer: nothing shown, the document stays")
+            check(server.aborted and server.sent < 32 * 1024 * 1024,
+                  f"the host stops reading a 64 MiB answer ({server.sent} bytes sent)")
 
             # 6. No server at all (offline): nothing shown, the window works.
             with socket.socket() as probe:
