@@ -1308,6 +1308,54 @@ void TestDisplayedFeatures() {
     Expect(uniqueNumbers(output, 1) && Contains(output, "<w:t>b</w:t>"),
            "a carrier style the core did not write is dropped, its text kept");
 
+    // A carrier in the core's own form whose namespace declarations sit on
+    // the run, its mc:AlternateContent, or its mc:Choice keeps them when it
+    // is unwrapped: the equation stays an equation, carried again.
+    const std::string mathNamespace =
+        " xmlns:m=\"http://schemas.openxmlformats.org/officeDocument/2006/math\"";
+    for (int place = 0; place < 3; ++place) {
+        const auto at = [&](int where) { return place == where ? mathNamespace : std::string(); };
+        auto entries = MinimalDocx("");
+        entries[2].data =
+            "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:document "
+            "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" "
+            "xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\"><w:body><w:p>"
+            "<w:r" + at(0) + "><w:rPr><w:rStyle w:val=\"LeanDocEquation0\"/></w:rPr><mc:AlternateContent "
+            "xmlns:ldmath=\"urn:leandoc:math\"" + at(1) + "><mc:Choice Requires=\"ldmath\"" + at(2) +
+            "><m:oMath><m:r><m:t>q</m:t></m:r></m:oMath></mc:Choice><mc:Fallback><w:t>[Equation]</w:t>"
+            "</mc:Fallback></mc:AlternateContent></w:r></w:p></w:body></w:document>";
+        const core::OpenResult result = OpenEntries(entries);
+        const auto parts = Unzip(result.sanitizedPackage);
+        const auto main = parts.find("word/document.xml");
+        const std::string sanitized = main == parts.end() ? std::string() : main->second;
+        Expect(result.ok && FeaturesText(result).empty() &&
+                   Contains(core::ReportToJson(result), "\"equations\":1,") &&
+                   Contains(sanitized, "<m:oMath xmlns:m=\"http://schemas.openxmlformats.org/officeDocument/2006/math\">"),
+               std::string("an unwrapped carrier keeps the namespace declared on its ") +
+                   (place == 0 ? "run" : place == 1 ? "mc:AlternateContent" : "mc:Choice"));
+    }
+
+    // A carrier style in a text box's VML fallback is found too: the real
+    // equation keeps the only number, and opening the output again changes
+    // nothing.
+    const std::string styledInFallback =
+        "<w:p><w:r><mc:AlternateContent><mc:Choice Requires=\"wps\"><w:drawing><wp:inline><wp:extent cx=\"1\" "
+        "cy=\"1\"/><wp:docPr id=\"1\" name=\"t\"/><a:graphic><a:graphicData uri=\"http://schemas.microsoft.com/"
+        "office/word/2010/wordprocessingShape\"><wps:wsp><wps:txbx><w:txbxContent><w:p><w:r><w:t>In box</w:t>"
+        "</w:r></w:p></w:txbxContent></wps:txbx></wps:wsp></a:graphicData></a:graphic></wp:inline></w:drawing>"
+        "</mc:Choice><mc:Fallback><w:pict><v:shape style=\"width:90pt;height:30pt\"><v:textbox><w:txbxContent>"
+        "<w:p><w:r><w:rPr><w:rStyle w:val=\"LeanDocEquation0\"/></w:rPr><w:t>In box</w:t></w:r></w:p>"
+        "</w:txbxContent></v:textbox></v:shape></w:pict></mc:Fallback></mc:AlternateContent></w:r><m:oMath>" + x +
+        "</m:oMath></w:p>";
+    const core::OpenResult styled = OpenEntries(MinimalDocx(styledInFallback));
+    output = SanitizedBody(styledInFallback);
+    Expect(FeaturesText(styled).empty() && uniqueNumbers(output, 1) && carried(output),
+           "a carrier style in an mc:Fallback is removed, and the real equation keeps the only number");
+    const core::OpenResult reopened = core::OpenDocumentBytes(styled.sanitizedPackage);
+    Expect(PackageBodyText(reopened.sanitizedPackage) == PackageBodyText(styled.sanitizedPackage) &&
+               FeaturesText(reopened).empty(),
+           "opening that output again changes nothing");
+
     // A tracked deletion inside an equation is accepted: the deleted run, and
     // an object whose control properties are deleted, go; an insertion stays.
     output = SanitizedBody("<w:p><m:oMath><m:r><m:t>a</m:t></m:r><m:r><w:rPr><w:del w:id=\"1\" "

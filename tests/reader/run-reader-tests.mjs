@@ -37,7 +37,9 @@ import { ARABIC_TEXT, LATIN_TEXT, MONO_TEXT, makeFontsBoxesDocx } from "./make-f
 import { makeClippedRowDocx, makeEmptyTableDocx, makeExactRowDocx, makePaddedRowDocx, makeTallRowDocx } from "./make-table-geometry-docx.mjs";
 import { makeColumnBreakDocx } from "./make-column-break-docx.mjs";
 import { makeListLabelDocx } from "./make-list-label-docx.mjs";
-import { makeHijackedDocx, makeMathDocx, makePlainDocx, makeTallEquationDocx, makeUndrawableDocx } from "./make-math-docx.mjs";
+import {
+  makeHijackedDocx, makeMathDocx, makePlainDocx, makeTallEquationDocx, makeTwoHeadersDocx, makeUndrawableDocx
+} from "./make-math-docx.mjs";
 
 const screenshotDirectory = path.join(repositoryRoot, "artifacts", "reader-screenshots");
 let browser;
@@ -2775,6 +2777,23 @@ describe("equations are drawn as MathML (assets/math.js)", () => {
       }));
       assert.deepEqual(result.maths, ["y=1"], "the drawable equation is drawn");
       assert.equal(result.markers, 2, "the other two keep their markers");
+      assert.equal(result.bar, "This document contains 2 equations that LeanDoc does not display.");
+    });
+  });
+
+  // Carrier numbers restart in every part, and a header repeats on each of
+  // its pages: a marker counts once per part, not once per number.
+  test("markers left in two different headers count once each", async () => {
+    await withHost({}, async (host) => {
+      const { bytes, report } = await makeTwoHeadersDocx();
+      const rendered = await host.openDocument({ bytes, report, fileName: "two-headers.docx" });
+      assert.ok(rendered.pages >= 2);
+      const result = await host.page.evaluate(() => ({
+        headers: Array.from(document.querySelectorAll("#docBody section.docx > header")).map((node) => node.textContent),
+        bar: document.getElementById("fidelityBar").hidden ? "" : document.getElementById("fidelityText").textContent
+      }));
+      assert.ok(result.headers.some((text) => text.includes("first header")) &&
+        result.headers.some((text) => text.includes("second header")), JSON.stringify(result.headers));
       assert.equal(result.bar, "This document contains 2 equations that LeanDoc does not display.");
     });
   });

@@ -223,6 +223,35 @@ export async function makeHijackedDocx() {
   return rawPackage(body, 3);
 }
 
+// Two sections, each with a header of its own that holds a carrier the
+// page cannot draw (no equation in it), both numbered 0, as the core numbers
+// each part from 0. Each counts once in the fidelity bar.
+export async function makeTwoHeadersDocx() {
+  const broken = `<w:r><w:rPr><w:rStyle w:val="LeanDocEquation0"/></w:rPr><mc:AlternateContent xmlns:mc="${MC}" ` +
+    `xmlns:ldmath="urn:leandoc:math"><mc:Choice Requires="ldmath"><w:r><w:t>none</w:t></w:r></mc:Choice>` +
+    "<mc:Fallback><w:t>[Equation]</w:t></mc:Fallback></mc:AlternateContent></w:r>";
+  const header = (text) => `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:hdr xmlns:w="${W}" xmlns:r="${R}"><w:p><w:r><w:t xml:space="preserve">${text} </w:t></w:r>${broken}</w:p></w:hdr>`;
+  const section = (id) => `<w:sectPr><w:headerReference w:type="default" r:id="${id}"/><w:pgSz w:w="12240" w:h="15840"/>` +
+    `<w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr>`;
+  const zip = new JSZip();
+  const options = { date: FIXED_DATE };
+  zip.file("[Content_Types].xml", CONTENT_TYPES.replace("</Types>",
+    '<Override PartName="/word/header2.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/>\n</Types>'), options);
+  zip.file("_rels/.rels", ROOT_RELS, options);
+  zip.file("word/document.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="${W}" xmlns:r="${R}"><w:body><w:p><w:pPr>${section("rId3")}</w:pPr><w:r><w:t>First section.</w:t></w:r></w:p>` +
+    `<w:p><w:r><w:t>Second section.</w:t></w:r></w:p>${section("rId4")}</w:body></w:document>`, options);
+  zip.file("word/_rels/document.xml.rels", DOCUMENT_RELS.replace("</Relationships>",
+    '<Relationship Id="rId4" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header2.xml"/>\n</Relationships>'), options);
+  zip.file("word/styles.xml", STYLES, options);
+  zip.file("word/settings.xml", SETTINGS, options);
+  zip.file("word/header1.xml", header("first header"), options);
+  zip.file("word/header2.xml", header("second header"), options);
+  const bytes = await zip.generateAsync({ type: "nodebuffer", compression: "DEFLATE" });
+  return { bytes, report: report(bytes, 2) };
+}
+
 async function rawPackage(body, equations) {
   const zip = new JSZip();
   const options = { date: FIXED_DATE };
