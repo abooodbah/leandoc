@@ -394,6 +394,25 @@ def main() -> int:
             check(len(server.requests) == before, "the check read again before deciding makes no request")
             check(not ticked, "and the box shows the check off, as saved")
 
+            # 3e. Turned off in another process while the answer is on its
+            # way: no notice, and the box is told.
+            server.release("v" + newer)
+            server.delay = 3.0
+            meanwhile = Path(folder) / "meanwhile-store.ini"
+            meanwhile.write_text("[Updates]\nCheck=true\nLastCheck=0\n", encoding="utf-8")
+            with launch(build, config, server.port, START + 3 * DAY // 2, store=meanwhile) as app:
+                app.wait_render()
+                app.wait_timing("update-check-started", timeout=15)
+                text = meanwhile.read_text(encoding="utf-8").replace("Check=true", "Check=false")
+                meanwhile.write_text(text, encoding="utf-8")
+                app.wait_timing("update-check-finished", timeout=15)
+                time.sleep(1.5)
+                state = notice(app)
+                app.quit()
+            server.delay = 0.0
+            check(not state["shown"], "a check turned off in another process while in flight shows nothing")
+            check(not state["setting"], "and the box is told the check is off")
+
             # 5. Answers that show nothing, each on a new day.
             cases = [
                 ("the same version", lambda: server.release("v" + version)),
