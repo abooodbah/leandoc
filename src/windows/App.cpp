@@ -1388,6 +1388,9 @@ void LeanDocApp::HandleWebMessage(ICoreWebView2WebMessageReceivedEventArgs* argu
                 ++updateGeneration_;
             }
             WriteUpdateValue(L"UpdateCheck");
+            // The box shows what was saved: a choice that could not be
+            // written does not stay shown.
+            RefreshUpdateValues();
             MaybeCheckForUpdate();
         }
     } else if (*type == "openRelease") {
@@ -1731,7 +1734,7 @@ void LeanDocApp::MaybeCheckForUpdate() {
         return;
     }
     // Another process may have checked, or turned the check off, meanwhile.
-    ReloadUpdateValues();
+    RefreshUpdateValues();
     if (!updateEnabled_) {
         return;
     }
@@ -1794,8 +1797,9 @@ void LeanDocApp::FinishUpdateCheck(const std::string* body) {
         return;
     }
     updateFound_ = found;
-    // A version dismissed in another process meanwhile is not shown.
-    ReloadUpdateValues();
+    // A version dismissed, or the check turned off, in another process
+    // meanwhile is not shown.
+    RefreshUpdateValues();
     SendUpdate();
 }
 
@@ -1965,6 +1969,21 @@ bool LeanDocApp::WriteUpdateValue(const wchar_t* name) const {
     }
     RegCloseKey(key);
     return status == ERROR_SUCCESS;
+}
+
+// Reads the saved values again and, when the setting differs from what the
+// page shows, tells the page, so the box always shows what the next launch
+// will do.
+void LeanDocApp::RefreshUpdateValues() {
+    const bool shown = updateEnabled_;
+    ReloadUpdateValues();
+    if (shown && !updateEnabled_) {
+        updateFound_.reset();
+        ++updateGeneration_;
+    }
+    if (shown != updateEnabled_ && readerReady_) {
+        SendHost();
+    }
 }
 
 void LeanDocApp::ReloadUpdateValues() {

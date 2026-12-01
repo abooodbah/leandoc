@@ -340,6 +340,30 @@ NSString *const LDUpdateDismissedKey = @"LeanDocUpdateDismissed";
                            : @"";
 }
 
+// Reads the saved values again and, when the setting differs from what the
+// pages show, tells every window, so the box always shows what the next
+// launch will do.
+- (void)refreshUpdateValues {
+    const BOOL shown = _updateEnabled;
+    [self reloadUpdateValues];
+    if (shown && !_updateEnabled) {
+        _updateFound = nil;
+        ++_updateGeneration;
+    }
+    if (shown != _updateEnabled) {
+        [self sendHostToEveryWindow];
+    }
+}
+
+- (void)sendHostToEveryWindow {
+    for (NSWindow *window in NSApp.windows) {
+        id controller = window.windowController;
+        if ([controller isKindOfClass:LDDocumentWindowController.class]) {
+            [controller sendHost];
+        }
+    }
+}
+
 // Writes one value alone, so a newer value another process wrote is never
 // overwritten with this process's older copy. NO when it was not saved.
 - (BOOL)writeUpdateValue:(id)value forKey:(NSString *)key {
@@ -365,13 +389,15 @@ NSString *const LDUpdateDismissedKey = @"LeanDocUpdateDismissed";
         ++_updateGeneration;
     }
     [self writeUpdateValue:@(enabled) forKey:LDUpdateCheckKey];
-    // Every window shows the same choice.
-    for (NSWindow *window in NSApp.windows) {
-        id controller = window.windowController;
-        if ([controller isKindOfClass:LDDocumentWindowController.class]) {
-            [controller sendHost];
-        }
+    // Every window shows the saved choice: one that could not be written
+    // does not stay shown.
+    const BOOL requested = _updateEnabled;
+    [self reloadUpdateValues];
+    if (requested && !_updateEnabled) {
+        _updateFound = nil;
+        ++_updateGeneration;
     }
+    [self sendHostToEveryWindow];
     [self maybeCheckForUpdate];
 }
 
@@ -399,7 +425,7 @@ NSString *const LDUpdateDismissedKey = @"LeanDocUpdateDismissed";
         return;
     }
     // Another process may have checked, or turned the check off, meanwhile.
-    [self reloadUpdateValues];
+    [self refreshUpdateValues];
     if (!_updateEnabled) {
         return;
     }
@@ -523,8 +549,9 @@ NSString *const LDUpdateDismissedKey = @"LeanDocUpdateDismissed";
         return;
     }
     _updateFound = @(leandoc::update::VersionString(*found).c_str());
-    // A version dismissed in another process meanwhile is not shown.
-    [self reloadUpdateValues];
+    // A version dismissed, or the check turned off, in another process
+    // meanwhile is not shown.
+    [self refreshUpdateValues];
     for (NSWindow *window in NSApp.windows) {
         id controller = window.windowController;
         if ([controller isKindOfClass:LDDocumentWindowController.class]) {

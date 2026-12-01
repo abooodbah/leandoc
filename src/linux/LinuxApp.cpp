@@ -125,13 +125,18 @@ std::filesystem::path SettingsFilePath() {
 
 }  // namespace
 
-// A test store must never be the user's own settings file (core/UpdateCheck.h).
+// A test store must never be the user's own settings file
+// (core/UpdateCheck.h): not by its path, a symbolic link, or a hard link.
 bool IsUserSettingsFile(const std::string& path) {
     std::error_code error;
     const auto store = std::filesystem::weakly_canonical(std::filesystem::path(path), error);
     std::error_code settingsError;
     const auto settings = std::filesystem::weakly_canonical(SettingsFilePath(), settingsError);
-    return !error && !settingsError && store == settings;
+    if (!error && !settingsError && store == settings) {
+        return true;
+    }
+    std::error_code sameError;
+    return std::filesystem::equivalent(std::filesystem::path(path), SettingsFilePath(), sameError) && !sameError;
 }
 
 namespace {
@@ -1125,6 +1130,9 @@ void LinuxApp::HandleMessage(JSCValue* message) {
                 ++updateGeneration_;
             }
             WriteUpdateValue("Check");
+            // The box shows what was saved: a choice that could not be
+            // written does not stay shown.
+            RefreshUpdateValues();
             MaybeCheckForUpdate();
         }
     } else if (*type == "openRelease") {
@@ -1344,7 +1352,7 @@ void LinuxApp::MaybeCheckForUpdate() {
         return;
     }
     // Another process may have checked, or turned the check off, meanwhile.
-    if (!ReloadUpdateValues() || !updateEnabled_) {
+    if (!RefreshUpdateValues() || !updateEnabled_) {
         return;
     }
     const std::int64_t now = UpdateClock();
@@ -1480,8 +1488,9 @@ void LinuxApp::FinishUpdateCheck(const std::string* body) {
         return;
     }
     updateFound_ = found;
-    // A version dismissed in another process meanwhile is not shown.
-    ReloadUpdateValues();
+    // A version dismissed, or the check turned off, in another process
+    // meanwhile is not shown.
+    RefreshUpdateValues();
     SendUpdate();
 }
 
@@ -1633,6 +1642,25 @@ bool LinuxApp::WriteUpdateValue(const char* key) const {
     }
     g_key_file_unref(file);
     return written;
+}
+
+// Reads the saved values again and, when the setting differs from what the
+// page shows, tells the page, so the box always shows what the next launch
+// will do. A store that cannot be read counts as off, as it would then.
+bool LinuxApp::RefreshUpdateValues() {
+    const bool shown = updateEnabled_;
+    const bool loaded = ReloadUpdateValues();
+    if (!loaded) {
+        updateEnabled_ = false;
+    }
+    if (shown && !updateEnabled_) {
+        updateFound_.reset();
+        ++updateGeneration_;
+    }
+    if (shown != updateEnabled_ && readerReady_) {
+        SendHost();
+    }
+    return loaded;
 }
 
 bool LinuxApp::ReloadUpdateValues() {

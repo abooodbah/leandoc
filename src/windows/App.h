@@ -148,6 +148,7 @@ private:
     // value could not be saved.
     bool WriteUpdateValue(const wchar_t* name) const;
     void ReloadUpdateValues();
+    void RefreshUpdateValues();
     void ReadUpdateValues(const std::wstring& keyPath);
     // The install source beyond the Store, told only when a notice is about
     // to be shown, so start-up probes no package manager folder.

@@ -111,6 +111,7 @@ private:
     // Both return false when the store cannot be read or written.
     bool WriteUpdateValue(const char* key) const;
     bool ReloadUpdateValues();
+    bool RefreshUpdateValues();
     void OpenRelease(std::string_view version);
     void DismissUpdate(std::string_view version);
     std::int64_t UpdateClock() const;
