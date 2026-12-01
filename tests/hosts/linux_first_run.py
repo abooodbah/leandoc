@@ -12,6 +12,13 @@ the update choice goes to --update-check-store. Checks
 - it is recorded as shown when it appears, so the next launch has none;
 - Save with the box ticked turns the update check on; the panel closes;
 - a launch without a document shows it after its empty page;
+- it appears only when its record was saved: a store that cannot be
+  written (a 250-character name, which fails even as root; a read-only
+  folder when not root) or is not a key file shows no panel on any launch;
+- the record is read again just before deciding, so one written by another
+  process after start-up shows none;
+- with the update check already on, Linux has nothing to ask: no panel,
+  and the first run is recorded;
 - a launch with test hooks and no first-run store, and a smoke test, never
   show it or record anything;
 - the user's own settings.ini gets no [FirstRun] group, and the settings
@@ -36,6 +43,7 @@ from leandoc_driver import RUN_TAG, Build, Session, wait_for_no_leftovers  # noq
 
 ROOT = Path(__file__).resolve().parents[2]
 SMOKE = ROOT / "tests" / "hosts" / "fixtures" / "smoke.docx"
+SLOW = ROOT / "tests" / "fixtures" / "features" / "long-300-pages.docx"
 USER_SETTINGS = "[Reader]\nTheme=dusk\n"
 failures: list[str] = []
 
@@ -146,10 +154,98 @@ def main() -> int:
 
         # 5. A launch without a document shows it after its empty page.
         empty = root / "empty.ini"
-        with launch(build, config, empty, updates, documents=()) as app:
+        # (A fresh update store: launch 3 turned the check on in `updates`,
+        # and with the check on Linux has nothing to ask.)
+        with launch(build, config, empty, root / "empty-updates.ini", documents=()) as app:
             app.wait("!document.getElementById('firstRunPanel').hidden", timeout_ms=15000)
             check(True, "a launch without a document shows it after the empty page")
             app.quit()
+
+        # 5b. A record that cannot be saved: no panel, or it would come back
+        # on every launch. GLib writes through a temporary file named after
+        # the store plus ".XXXXXX"; with a 250-character name that name is
+        # too long, so the write fails even as root.
+        long_store = root / ("f" * 246 + ".ini")
+        long_store.write_text("[Other]\nKept=1\n", encoding="utf-8")
+        for attempt in (1, 2):
+            with launch(build, config, long_store, root / "long-updates.ini") as app:
+                app.wait_render()
+                settle(app)
+                state = panel(app)
+                app.quit()
+            check(not state["shown"] and "first-run-shown" not in app.timings,
+                  f"a first-run record that cannot be saved shows no panel (launch {attempt})")
+        check(text(long_store) == "[Other]\nKept=1\n", "and the store is as it was")
+
+        # The same with a store that is not a key file: it is neither
+        # written over nor shown from.
+        garbage = root / "garbage.ini"
+        garbage.write_bytes(b"this is not a key file\n\x00\x01\n")
+        for attempt in (1, 2):
+            with launch(build, config, garbage, root / "garbage-updates.ini") as app:
+                app.wait_render()
+                settle(app)
+                state = panel(app)
+                app.quit()
+            check(not state["shown"] and "first-run-shown" not in app.timings,
+                  f"a first-run store that is not a key file shows no panel (launch {attempt})")
+        check(garbage.read_bytes() == b"this is not a key file\n\x00\x01\n", "and it is not written over")
+
+        # And with a read-only folder, which only binds when not root.
+        if os.geteuid() == 0:
+            print("SKIP the read-only first-run store case: running as root, which ignores file modes", flush=True)
+        else:
+            locked = root / "locked"
+            locked.mkdir()
+            locked_store = locked / "first.ini"
+            locked_store.write_text("[Other]\nKept=1\n", encoding="utf-8")
+            locked_store.chmod(0o444)
+            locked.chmod(0o555)
+            try:
+                for attempt in (1, 2):
+                    with launch(build, config, locked_store, root / "locked-updates.ini") as app:
+                        app.wait_render()
+                        settle(app)
+                        state = panel(app)
+                        app.quit()
+                    check(not state["shown"] and "first-run-shown" not in app.timings,
+                          f"a read-only first-run store shows no panel (launch {attempt})")
+            finally:
+                locked.chmod(0o755)
+                locked_store.chmod(0o644)
+            check("Shown" not in text(locked_store), "and it is not written")
+
+        # 5c. Recorded by another process after this one started but before
+        # its first page: the record is read again before deciding. The
+        # long document holds the first page back.
+        raced = root / "raced.ini"
+        with launch(build, config, raced, root / "raced-updates.ini", documents=(SLOW,)) as app:
+            app.wait_timing("window-visible")
+            raced.write_text("[FirstRun]\nShown=true\n", encoding="utf-8")
+            written_first = "rendered" not in app.timings
+            app.wait_render()
+            settle(app)
+            state = panel(app)
+            app.quit()
+        check(written_first, "the other process recorded the first run before the first page")
+        check(not state["shown"] and "first-run-shown" not in app.timings,
+              "a first run recorded meanwhile by another process shows no panel")
+
+        # 5d. The update check already on: the panel would only ask for it,
+        # so it does not appear, and the first run is still recorded.
+        checked = root / "checked.ini"
+        checked_updates = root / "checked-updates.ini"
+        checked_updates.write_text("[Updates]\nCheck=true\nLastCheck=0\n", encoding="utf-8")
+        with launch(build, config, checked, checked_updates) as app:
+            app.wait_render()
+            settle(app)
+            state = panel(app)
+            ticked = app.js("return document.getElementById('settingsUpdateCheck').checked;")
+            app.quit()
+        check(ticked, "the update check is on in Settings")
+        check(not state["shown"] and "first-run-shown" not in app.timings,
+              "with the update check already on, Linux has nothing to ask: no panel")
+        check("Shown=true" in text(checked), "and the first run is recorded")
 
         # 6. Test hooks without a first-run store: never shown, nothing recorded.
         with launch(build, config) as app:

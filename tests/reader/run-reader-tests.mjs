@@ -1060,6 +1060,55 @@ describe("first-run panel and default app", () => {
     });
   });
 
+  // The panel only asks to turn the update check on. When it is already on,
+  // an unticked box there would contradict Settings, and Save with it
+  // unticked would leave the check on.
+  test("the update part is left out while the update check is on", async () => {
+    const checkOn = { updateCheck: { available: true, enabled: true }, defaultApp: { available: true } };
+    await withHost(checkOn, async (host) => {
+      await host.send({ type: "firstRun", updateCheck: true, defaultApp: true });
+      await host.page.waitForSelector("#firstRunPanel:not([hidden])");
+      assert.equal(await host.page.isHidden("#firstRunUpdate"), true, "the check is on: no update part");
+      assert.equal(await host.page.isVisible("#firstRunDefault"), true, "the default app part stays");
+      const before = host.messages.length;
+      const answered = host.waitFor((message) => message.type === "firstRunAnswer");
+      await host.page.click("#firstRunSave");
+      await answered;
+      assert.deepEqual(host.messages.slice(before).map((message) => message.type), ["firstRunAnswer"],
+        "Save leaves the check as it is");
+    });
+    await withHost({ updateCheck: { available: true, enabled: true } }, async (host) => {
+      await host.send({ type: "firstRun", updateCheck: true, defaultApp: false });
+      assert.equal(await host.page.isHidden("#firstRunPanel"), true, "nothing else to ask: no panel");
+    });
+  });
+
+  test("turning the update check on elsewhere takes the update part out of the open panel", async () => {
+    await withHost(everything, async (host) => {
+      await host.send({ type: "firstRun", updateCheck: true, defaultApp: true });
+      await host.page.waitForSelector("#firstRunPanel:not([hidden])");
+      await openSettingsPanel(host);
+      const turnedOn = host.waitFor((message) => message.type === "setUpdateCheck");
+      await host.page.check("#settingsUpdateCheck");
+      assert.deepEqual(await turnedOn, { type: "setUpdateCheck", enabled: true });
+      assert.equal(await host.page.isHidden("#firstRunUpdate"), true, "turned on in Settings: no update part");
+      assert.equal(await host.page.isVisible("#firstRunDefault"), true, "the default app part stays");
+    });
+    await withHost({ updateCheck: { available: true, enabled: false } }, async (host) => {
+      await host.send({ type: "firstRun", updateCheck: true, defaultApp: false });
+      await host.page.waitForSelector("#firstRunPanel:not([hidden])");
+      // Another LeanDoc process turned it on; the host tells the page.
+      await host.send({ type: "host", platform: "linux", version: "0.1.0", editor: { kind: "web", label: "" },
+        tabs: true, updateCheck: { available: true, enabled: true } });
+      await host.page.waitForSelector("#firstRunPanel", { state: "hidden" });
+      assert.equal(await host.page.isChecked("#settingsUpdateCheck"), true);
+      assert.equal(host.messages.some((message) => message.type === "firstRunAnswer"), false,
+        "closed without an answer");
+      await host.send({ type: "firstRun", updateCheck: true, defaultApp: false });
+      assert.equal(await host.page.isHidden("#firstRunPanel"), true, "and it does not come back");
+    });
+  });
+
   test("Save applies the ticked choices and the panel does not come back", async () => {
     await withHost(everything, async (host) => {
       await host.send({ type: "firstRun", updateCheck: true, defaultApp: true });

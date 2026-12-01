@@ -675,6 +675,16 @@ void TestFirstRun() {
     store.alreadyDefault = true;
     Check(same(decide(store), true, false, false, false),
           "a Store install that is already the default: nothing to show, and it is recorded");
+    // The panel only asks to turn the update check on; when it is already
+    // on, that part is left out rather than shown unticked.
+    fr::Situation checkOn = installed;
+    checkOn.updateCheckOn = true;
+    Check(same(decide(checkOn), true, true, false, true),
+          "the update check already on: only the default app part");
+    fr::Situation checkOnAlone = portable;
+    checkOnAlone.updateCheckOn = true;
+    Check(same(decide(checkOnAlone), true, false, false, false),
+          "the update check already on and nothing else to ask: nothing to show, and it is recorded");
     fr::Situation decided = installed;
     decided.decided = true;
     Check(same(decide(decided), false, false, false, false), "after the first run, never again");

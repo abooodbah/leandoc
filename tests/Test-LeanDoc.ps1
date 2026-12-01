@@ -92,6 +92,15 @@ function Test-StaticInvariants {
     Assert-Match $app '(?s)RequestLatestRelease\(const std::optional<update::LocalEndpoint>& endpoint\) \{(?:(?!WinHttp[A-Z]).)*?LoadLibraryExW\(L"winhttp\.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32\)' 'winhttp.dll must be loaded from System32 before the first WinHTTP call.'
     Write-TestPass 'WebView2 origin, package, navigation, permission, download, and link guards'
 
+    # The first-run panel (docs/architecture/hosts.md, First run): decided on
+    # the record read again just before, left without the update part when
+    # the check is already on, and shown only when its record was saved, or
+    # it would come back on every launch.
+    Assert-Match $app '(?s)bool LeanDocApp::SaveFirstRun\(\) const \{(?:(?!\n\}).)*?const LSTATUS status =\s*RegSetValueExW\(key, L"FirstRunShown"(?:(?!\n\}).)*?return status == ERROR_SUCCESS;' 'SaveFirstRun must report whether the record was saved.'
+    Assert-Match $app '(?s)void LeanDocApp::MaybeShowFirstRun\(\) \{(?:(?!\n\}).)*?situation\.decided = ReadFirstRunRecord\(\);(?:(?!\n\}).)*?if \(!SaveFirstRun\(\) \|\| !offer\.show\) \{\s*return;\s*\}(?:(?!\n\}).)*?PostJson' 'The first-run panel must be decided on the record read again, and shown only when it was saved.'
+    Assert-Match $app '(?s)void LeanDocApp::MaybeShowFirstRun\(\) \{(?:(?!\n\}).)*?situation\.updateCheckOn = updateEnabled_;' 'The first-run panel must leave out the update check when it is already on.'
+    Write-TestPass 'first-run panel: read again, saved before it is shown'
+
     Assert-Match $main 'CommandLineToArgvW' 'Windows command lines must use the system parser.'
     Assert-Match $main 'argument\s*==\s*L"--"' 'The option terminator must be supported for dash-prefixed file names.'
     Assert-Match $main 'argument\s*==\s*L"--smoke-test"' 'The smoke test option must exist.'
