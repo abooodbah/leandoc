@@ -14,7 +14,11 @@
       "text": ["A sentence with a footnote.1 Another with a second footnote.2", "A sentence with an endnote.1"],
       "superscripts": ["1", "2", "1"],
       "noteItems": ["First footnote text.", "Second footnote text.", "The only endnote."] } },
-    { "file": "malformed-equation.docx", "expect": { "text": ["[Equation]"], "fidelity": "1 equation that LeanDoc does not display" } },
+    { "file": "malformed-equation.docx", "expect": {
+      "coreText": false,
+      "text": ["Text before the equation.", "(a+b)", "∫xx", "[Equation]", "Text after the equation."],
+      "count": { "math": 6, "math msqrt": 1, "math mmultiscripts": 1, "math mfrac": 1 },
+      "fidelity": "1 equation that LeanDoc does not display" } },
     { "file": "not-displayed.docx", "expect": { "fidelity": "that LeanDoc does not display" } },
     { "file": "comments.docx", "expect": { "fidelity": "comments (hidden)" } },
     { "file": "tracked-changes.docx", "expect": { "fidelity": "tracked changes (shown as accepted)" } },
@@ -27,9 +31,18 @@
       "headers": ["First page header", "Even page header", "Odd page header", "Even page header"],
       "footers": ["First page footer | page 1", "Even page footer | page 2", "Odd page footer | page 3", "Even page footer | page 4"] } },
     { "file": "tables.docx", "expect": { "count": { "table": 1 } } },
+    { "file": "equations.docx", "expect": {
+      "coreText": false,
+      "text": ["Accent:", "Scripts:", "E=mc2", "F=ma", "The end."],
+      "absentText": ["[Equation]"],
+      "count": { "math": 16, "math mtable": 3, "math mfrac": 3, "math mroot": 1, "math msqrt": 1,
+        "math mmultiscripts": 1, "math mphantom": 1, "math munderover": 1, "math msubsup": 2 } } },
     { "file": "drawn-content.docx", "expect": {
       "coreText": false,
-      "text": ["Text in a text box with a fallback.", "Text in a VML text box.", "E=mc2", "Inline:", "after.", "The end."] } }
+      "text": ["Text in a text box with a fallback.", "Text in a VML text box.", "E=mc2", "Inline:", "after.",
+        "More: v\u02dc+xi2+yn+w+q", "Linked k=1", "The end."],
+      "absentText": ["[Equation]"],
+      "count": { "math": 4, "math mover[accent]": 1, "math msubsup": 1, "a math": 1 } } }
   ],
   "cases": [
     {

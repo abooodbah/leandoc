@@ -31,6 +31,11 @@ npm run test:reader
   `dev-fixtures/reports.json` (python-docx 1.2 and Pillow). The output is
   deterministic: fixed ZIP timestamps and core properties.
 - `make-big-docx.mjs`: builds the 300-page document at test time with JSZip.
+- `make-math-docx.mjs`: builds, at test time, documents with equations in
+  the form the core hands the reader (each one in a numbered carrier run;
+  see `AnalyzeStory` in `src/core/Word.cpp` and `assets/math.js`), so the
+  equation tests do not need `leandoc-inspect`. `carryEquations()` writes
+  that form from plain Office Math for the other builders too.
 - `make-saved-pages-docx.mjs`: builds, at test time, documents with the page
   starts Word saves (`w:lastRenderedPageBreak`) and lines of a fixed height,
   and one page of the theme font, paragraph mark, contextual spacing, and fixed

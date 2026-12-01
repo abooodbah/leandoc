@@ -816,6 +816,7 @@ def feature_fixtures():
     not_displayed_fixture()
     malformed_equation_fixture()
     drawn_content_fixture()
+    equations_fixture()
     tracked_changes_fixture()
     comments_fixture()
     long_fixture()
@@ -1245,10 +1246,11 @@ def not_displayed_fixture():
                 f'<wp:cNvGraphicFramePr/><a:graphic>{graphic}</a:graphic></wp:inline>'
                 '</w:drawing></w:r>')
 
-    # docx-preview 0.4.1 draws VML text boxes and most equations, so this
-    # fixture uses the forms it does not draw: a DrawingML text box with no
-    # VML fallback, an equation with m:sSubSup, and a shape whose fallback is
-    # a v:roundrect. drawn-content.docx holds the forms it does draw.
+    # docx-preview 0.4.1 draws VML text boxes, and the reader draws equations
+    # itself, so this fixture uses the forms neither draws: a DrawingML text
+    # box with no VML fallback, an equation that holds a field (an equation
+    # number), and a shape whose fallback is a v:roundrect. drawn-content.docx
+    # holds the forms that are drawn.
     text_box = '<w:r>' + wps_text_box(1, "Text inside a text box.") + '</w:r>'
 
     shape = (
@@ -1257,9 +1259,10 @@ def not_displayed_fixture():
         'style="width:72pt;height:36pt" fillcolor="#4472c4"/></w:pict></mc:Fallback>'
         '</mc:AlternateContent></w:r>')
 
-    equation = ('<m:oMathPara><m:oMath><m:sSubSup><m:e><m:r><m:t>x</m:t></m:r></m:e>'
-                '<m:sub><m:r><m:t>i</m:t></m:r></m:sub><m:sup><m:r><m:t>2</m:t></m:r></m:sup>'
-                '</m:sSubSup></m:oMath></m:oMathPara>')
+    equation = ('<m:oMathPara><m:oMath><m:r><m:t>y=x</m:t></m:r><w:r><w:fldChar w:fldCharType="begin"/>'
+                '</w:r><w:r><w:instrText xml:space="preserve"> SEQ Equation </w:instrText></w:r><w:r>'
+                '<w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>1</w:t></w:r><w:r>'
+                '<w:fldChar w:fldCharType="end"/></w:r></m:oMath></m:oMathPara>')
 
     chart_frame = anchor_frame(3, "Chart 3", '<a:graphicData uri="http://schemas.openxmlformats.org/'
                                f'drawingml/2006/chart"><c:chart r:id="{chart}"/></a:graphicData>')
@@ -1282,8 +1285,9 @@ def not_displayed_fixture():
            outline=[(1, "Content LeanDoc does not display", 0)],
            text=["Content LeanDoc does not display", "A text box:", "[Equation]", "A chart:",
                  "A SmartArt graphic:", "A shape:", "The end."],
-           purpose="One of each not-displayed feature in a form docx-preview 0.4.1 does not "
-                   "draw: text box, equation, chart, SmartArt, and shape, for the fidelity bar.")
+           purpose="One of each not-displayed feature in a form LeanDoc does not draw: text "
+                   "box, equation (one holding a field), chart, SmartArt, and shape, for the "
+                   "fidelity bar.")
 
 
 def wps_text_box(docpr_id, text):
@@ -1323,32 +1327,48 @@ def wps_rectangle(docpr_id):
 
 
 def malformed_equation_fixture():
-    # docx-preview 0.4.1 throws on a delimiter without m:dPr, which would blank
-    # the whole document. The core replaces such an equation with a marker.
+    # docx-preview 0.4.1 threw on a delimiter without m:dPr, and on other
+    # equations missing a property or argument element, which blanked the
+    # whole document. The core keeps docx-preview away from every equation,
+    # and the reader draws these with Word's defaults. The last equation
+    # holds an element outside Office Math: it keeps the "[Equation]" marker.
     package = new_docx("Malformed equation", "")
-    equation = ('<m:oMath><m:d><m:e><m:r><m:t>a+b</m:t></m:r></m:e></m:d></m:oMath>')
+    x = '<m:r><m:t>x</m:t></m:r>'
+    drawn = [
+        '<m:oMath><m:d><m:e><m:r><m:t>a+b</m:t></m:r></m:e></m:d></m:oMath>',
+        '<m:oMath><m:nary><m:sub>' + x + '</m:sub><m:e>' + x + '</m:e></m:nary></m:oMath>',
+        '<m:oMath><m:rad><m:e>' + x + '</m:e></m:rad></m:oMath>',
+        '<m:oMath><m:sPre><m:e>' + x + '</m:e></m:sPre></m:oMath>',
+        '<m:oMath><m:f><m:num>' + x + '</m:num></m:f></m:oMath>',
+        '<m:oMath><m:e>' + x + '</m:e></m:oMath>',
+    ]
+    unknown = '<m:oMath><m:unknownObject><m:e>' + x + '</m:e></m:unknownObject></m:oMath>'
     body = (para("Malformed equation", "Heading1") +
             para("Text before the equation.") +
-            para(equation) +
+            "".join(para(equation) for equation in drawn) +
+            para(unknown) +
             para("Text after the equation."))
     package.parts["word/document.xml"] = document_xml(body)
     write("features/malformed-equation.docx", package.build())
     expect("features/malformed-equation.docx", "docx", rtl=False,
            features={"equation": 1},
            outline=[(1, "Malformed equation", 0)],
-           text=["Malformed equation", "Text before the equation.", "[Equation]",
-                 "Text after the equation."],
-           purpose="An equation docx-preview 0.4.1 throws on (m:d without m:dPr). The "
-                   "document must still render, with a marker where the equation was.")
+           text=["Malformed equation", "Text before the equation.", "", "", "", "", "", "",
+                 "[Equation]", "Text after the equation."],
+           purpose="Equations missing a property or argument element, which made docx-preview "
+                   "0.4.1 stop the whole document; the reader draws them. One equation with "
+                   "an element outside Office Math keeps its marker, and the document renders.")
 
 
 def drawn_content_fixture():
-    """Text boxes, a shape, and equations in the forms docx-preview 0.4.1 draws.
+    """Text boxes, a shape, and equations in the forms LeanDoc draws.
 
     The core reports none of them as not displayed. Word writes a DrawingML
     text box with a VML fallback; docx-preview supports no mc:Choice and
-    draws the fallback. It renders OMML fractions, scripts, radicals, n-ary
-    operators, and delimiters as MathML.
+    draws the fallback. The reader draws every Office Math object as MathML
+    (assets/math.js), here also the accent, sub- and superscript, upper
+    limit, border box, and phantom that docx-preview 0.4.1 dropped, and an
+    equation inside a hyperlink, which it did not read.
     """
     def m_run(text):
         return f"<m:r><m:t>{xml_escape(text)}</m:t></m:r>"
@@ -1372,21 +1392,94 @@ def drawn_content_fixture():
               '</m:den></m:f>' + m_run("+") + '<m:rad><m:radPr><m:degHide m:val="1"/></m:radPr>'
               '<m:deg/><m:e>' + m_run("z") + '</m:e></m:rad>' + m_run("+") +
               '<m:d><m:dPr><m:ctrlPr/></m:dPr><m:e>' + m_run("p+q") + '</m:e></m:d></m:oMath>')
+    more = ('<m:oMath><m:acc><m:accPr><m:chr m:val="\u0303"/></m:accPr><m:e>' + m_run("v") +
+            '</m:e></m:acc>' + m_run("+") + '<m:sSubSup><m:e>' + m_run("x") + '</m:e><m:sub>' +
+            m_run("i") + '</m:sub><m:sup>' + m_run("2") + '</m:sup></m:sSubSup>' + m_run("+") +
+            '<m:limUpp><m:e>' + m_run("y") + '</m:e><m:lim>' + m_run("n") + '</m:lim></m:limUpp>' +
+            m_run("+") + '<m:borderBox><m:e>' + m_run("w") + '</m:e></m:borderBox>' + m_run("+") +
+            '<m:phant><m:e>' + m_run("q") + '</m:e></m:phant></m:oMath>')
+    linked = ('<w:hyperlink w:anchor="_Equations">' + run("Linked ") + '<m:oMath>' + m_run("k=1") +
+              '</m:oMath></w:hyperlink>')
     body = (para("Drawn text boxes and equations", "Heading1") +
             para(run("A text box with a fallback: ") + with_fallback) +
             para(run("A VML text box: ") + plain_vml) +
             para(run("A rectangle: ") + rectangle) +
             para(energy) +
             para(run("Inline: ") + inline + run(" after.")) +
+            para(run("More: ") + more) +
+            para(linked) +
             para("The end."))
     package = new_docx("Drawn content", body)
     write("features/drawn-content.docx", package.build())
     expect("features/drawn-content.docx", "docx", rtl=False, features={},
            outline=[(1, "Drawn text boxes and equations", 0)],
            text=["Drawn text boxes and equations", "A text box with a fallback:",
-                 "A VML text box:", "A rectangle:", "", "Inline: after.", "The end."],
-           purpose="Text boxes, a shape, and equations that docx-preview 0.4.1 draws, so the "
-                   "core reports nothing as not displayed.")
+                 "A VML text box:", "A rectangle:", "", "Inline: after.", "More:", "Linked",
+                 "The end."],
+           purpose="Text boxes, a shape, and equations that LeanDoc draws, so the core reports "
+                   "nothing as not displayed.")
+
+
+def equations_fixture():
+    """One equation of each Office Math object, each in a paragraph that
+    starts with its name, and an equation paragraph of two lines.
+
+    The reader draws every one as MathML (assets/math.js), so the core
+    reports nothing as not displayed. The window captures (UI-01) show how
+    each web runtime draws them.
+    """
+    def m(text, properties=""):
+        return f"<m:r>{properties}<m:t xml:space=\"preserve\">{xml_escape(text)}</m:t></m:r>"
+
+    x = m("x")
+    plain = '<m:rPr><m:sty m:val="p"/></m:rPr>'
+    equations = [
+        ("Accent", f'<m:acc><m:accPr><m:chr m:val="\u20d7"/></m:accPr><m:e>{m("v")}</m:e></m:acc>'
+                   f'{m("+")}<m:acc><m:e>{x}</m:e></m:acc>'),
+        ("Bar", f'<m:bar><m:barPr><m:pos m:val="top"/></m:barPr><m:e>{m("AB")}</m:e></m:bar>{m("+")}'
+                f'<m:bar><m:e>{m("CD")}</m:e></m:bar>'),
+        ("Border box", f'<m:borderBox><m:e>{m("a=b")}</m:e></m:borderBox>{m("+")}<m:box><m:e>{x}</m:e></m:box>'),
+        ("Delimiters", f'<m:d><m:e>{m("a+b")}</m:e></m:d>{m("+")}<m:d><m:dPr><m:begChr m:val="{{"/>'
+                       f'<m:sepChr m:val="|"/><m:endChr m:val="}}"/></m:dPr><m:e>{x}</m:e><m:e>{m("x>0")}</m:e></m:d>'),
+        ("Equation array", f'<m:eqArr><m:e>{m("y&=ax+b")}</m:e><m:e>{m("2y&=2ax+2b")}</m:e></m:eqArr>'),
+        ("Fractions", f'<m:f><m:num>{m("1")}</m:num><m:den>{m("2")}</m:den></m:f>{m("+")}<m:f><m:fPr>'
+                      f'<m:type m:val="noBar"/></m:fPr><m:num>{m("n")}</m:num><m:den>{m("k")}</m:den></m:f>'
+                      f'{m("+")}<m:f><m:fPr><m:type m:val="lin"/></m:fPr><m:num>{m("a")}</m:num><m:den>{m("b")}'
+                      '</m:den></m:f>'),
+        ("Function", f'<m:func><m:fName>{m("sin", plain)}</m:fName><m:e>{m("θ")}</m:e></m:func>'),
+        ("Group character", f'<m:groupChr><m:e>{m("a+b+c")}</m:e></m:groupChr>'),
+        ("Limits", f'<m:func><m:fName><m:limLow><m:e>{m("lim", plain)}</m:e><m:lim>{m("n→∞")}</m:lim>'
+                   f'</m:limLow></m:fName><m:e><m:sSub><m:e>{m("a")}</m:e><m:sub>{m("n")}</m:sub>'
+                   f'</m:sSub></m:e></m:func>{m(",")}<m:limUpp><m:e>{m("=")}</m:e><m:lim>{m("def")}</m:lim>'
+                   '</m:limUpp>'),
+        ("Matrix", f'<m:d><m:dPr><m:begChr m:val="["/><m:endChr m:val="]"/></m:dPr><m:e><m:m><m:mr>'
+                   f'<m:e>{m("1")}</m:e><m:e>{m("0")}</m:e></m:mr><m:mr><m:e>{m("0")}</m:e><m:e>{m("1")}</m:e>'
+                   '</m:mr></m:m></m:e></m:d>'),
+        ("N-ary", f'<m:nary><m:sub>{m("0")}</m:sub><m:sup>{m("1")}</m:sup><m:e>{x}<m:r><m:t>dx</m:t></m:r></m:e>'
+                  f'</m:nary>{m("+")}<m:nary><m:naryPr><m:chr m:val="∑"/></m:naryPr><m:sub>{m("i=1")}</m:sub>'
+                  f'<m:sup>{m("n")}</m:sup><m:e>{m("i")}</m:e></m:nary>'),
+        ("Phantom", f'{m("a")}<m:phant><m:phantPr><m:show m:val="0"/></m:phantPr><m:e>{m("bbb")}</m:e></m:phant>'
+                    f'{m("c")}'),
+        ("Radicals", f'<m:rad><m:radPr><m:degHide m:val="1"/></m:radPr><m:deg/><m:e>{m("2")}</m:e></m:rad>'
+                     f'{m("+")}<m:rad><m:deg>{m("3")}</m:deg><m:e>{m("x+1")}</m:e></m:rad>'),
+        ("Scripts", f'<m:sSup><m:e>{x}</m:e><m:sup>{m("2")}</m:sup></m:sSup>{m("+")}<m:sSub><m:e>{x}</m:e>'
+                    f'<m:sub>{m("i")}</m:sub></m:sSub>{m("+")}<m:sSubSup><m:e>{x}</m:e><m:sub>{m("i")}</m:sub>'
+                    f'<m:sup>{m("2")}</m:sup></m:sSubSup>{m("+")}<m:sPre><m:sub>{m("1")}</m:sub>'
+                    f'<m:sup>{m("2")}</m:sup><m:e>{m("F")}</m:e></m:sPre>'),
+    ]
+    body = para("Equations", "Heading1")
+    for name, math in equations:
+        body += para(run(f"{name}: ") + f"<m:oMath>{math}</m:oMath>")
+    body += para('<m:oMathPara><m:oMath>' + m("E=m") + '<m:sSup><m:e>' + m("c") + '</m:e><m:sup>' +
+                 m("2") + '</m:sup></m:sSup></m:oMath><m:oMath>' + m("F=ma") + '</m:oMath></m:oMathPara>')
+    body += para("The end.")
+    package = new_docx("Equations", body)
+    write("features/equations.docx", package.build())
+    expect("features/equations.docx", "docx", rtl=False, features={},
+           outline=[(1, "Equations", 0)],
+           text=["Equations"] + [f"{name}:" for name, _ in equations] + ["", "The end."],
+           purpose="One equation of each Office Math object, drawn by the reader as MathML, "
+                   "so the core reports nothing as not displayed.")
 
 
 def tracked_changes_fixture():

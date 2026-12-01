@@ -152,9 +152,45 @@
       "A rectangle:",
       "",
       "Inline: after.",
+      "More:",
+      "Linked",
       "The end."
     ],
-    "purpose": "Text boxes, a shape, and equations that docx-preview 0.4.1 draws, so the core reports nothing as not displayed."
+    "purpose": "Text boxes, a shape, and equations that LeanDoc draws, so the core reports nothing as not displayed."
+  },
+  "features/equations.docx": {
+    "kind": "docx",
+    "ok": true,
+    "errorCode": "",
+    "features": {},
+    "rightToLeft": false,
+    "outline": [
+      [
+        1,
+        "Equations",
+        0
+      ]
+    ],
+    "text": [
+      "Equations",
+      "Accent:",
+      "Bar:",
+      "Border box:",
+      "Delimiters:",
+      "Equation array:",
+      "Fractions:",
+      "Function:",
+      "Group character:",
+      "Limits:",
+      "Matrix:",
+      "N-ary:",
+      "Phantom:",
+      "Radicals:",
+      "Scripts:",
+      "",
+      "The end."
+    ],
+    "purpose": "One equation of each Office Math object, drawn by the reader as MathML, so the core reports nothing as not displayed."
   },
   "features/headers-footers.docx": {
     "kind": "docx",
@@ -1813,10 +1849,16 @@
     "text": [
       "Malformed equation",
       "Text before the equation.",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
       "[Equation]",
       "Text after the equation."
     ],
-    "purpose": "An equation docx-preview 0.4.1 throws on (m:d without m:dPr). The document must still render, with a marker where the equation was."
+    "purpose": "Equations missing a property or argument element, which made docx-preview 0.4.1 stop the whole document; the reader draws them. One equation with an element outside Office Math keeps its marker, and the document renders."
   },
   "features/mixed-direction.docx": {
     "kind": "docx",
@@ -1867,7 +1909,7 @@
       "A shape:",
       "The end."
     ],
-    "purpose": "One of each not-displayed feature in a form docx-preview 0.4.1 does not draw: text box, equation, chart, SmartArt, and shape, for the fidelity bar."
+    "purpose": "One of each not-displayed feature in a form LeanDoc does not draw: text box, equation (one holding a field), chart, SmartArt, and shape, for the fidelity bar."
   },
   "features/notes-superscript.docx": {
     "kind": "docx",

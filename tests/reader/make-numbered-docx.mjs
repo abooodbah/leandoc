@@ -15,6 +15,7 @@
 //   its field code.
 // All text is made up. Returns bytes and a report.
 import { createRequire } from "node:module";
+import { carryEquations } from "./make-math-docx.mjs";
 
 const require = createRequire(import.meta.url);
 const JSZip = require("jszip");
@@ -255,11 +256,13 @@ export async function makeEquationDocx({ morePages = 0 } = {}) {
 <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/>
 <w:cols w:num="2" w:space="720"/></w:sectPr>
 </w:body></w:document>`;
+  // The equations in the form the core hands the reader.
+  const carried = carryEquations(documentXml);
   const zip = new JSZip();
   const options = { date: FIXED_DATE };
   zip.file("[Content_Types].xml", CONTENT_TYPES.replace(/<Override PartName="\/word\/(numbering|header1|footer1)\.xml"[^>]*\/>\n?/g, ""), options);
   zip.file("_rels/.rels", ROOT_RELS, options);
-  zip.file("word/document.xml", documentXml, options);
+  zip.file("word/document.xml", carried.xml, options);
   zip.file("word/_rels/document.xml.rels", DOCUMENT_RELS.replace(/<Relationship Id="rId[345]"[^>]*\/>\n?/g, ""), options);
   zip.file("word/styles.xml", STYLES, options);
   zip.file("word/settings.xml", SETTINGS, options);
@@ -267,7 +270,7 @@ export async function makeEquationDocx({ morePages = 0 } = {}) {
   return {
     bytes,
     report: { ok: true, errorCode: "", errorMessage: "", kind: "docx", sourceBytes: bytes.length, features: [], outline: [],
-      properties: { title: "", creator: "", rightToLeft: false } }
+      equations: carried.count, properties: { title: "", creator: "", rightToLeft: false } }
   };
 }
 

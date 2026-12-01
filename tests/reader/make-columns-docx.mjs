@@ -3,6 +3,7 @@
 // between them, a footnote, and heading styles whose linked character styles carry
 // a different size, as pandoc's reference document does. Returns bytes and a report.
 import { createRequire } from "node:module";
+import { carryEquations } from "./make-math-docx.mjs";
 
 const require = createRequire(import.meta.url);
 const JSZip = require("jszip");
@@ -159,12 +160,13 @@ export async function makeTablesDocx({ longRows = 90 } = {}) {
       { header: ["Run", "State", "Description"] }),
     paragraph("Closing paragraph lynx.")
   ];
-  const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+  // The equation in the form the core hands the reader.
+  const { xml: documentXml, count } = carryEquations(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:document xmlns:w="${W}" xmlns:r="${R}" xmlns:m="${M}"><w:body>${body.join("\n")}
 <w:sectPr>${PAGE}<w:cols w:space="720"/></w:sectPr>
-</w:body></w:document>`;
+</w:body></w:document>`);
   const bytes = await packDocx(documentXml);
-  return { bytes, longRows, report: report(bytes, []) };
+  return { bytes, longRows, report: { ...report(bytes, []), equations: count } };
 }
 
 export async function makeKeptParagraphDocx() {
