@@ -1279,17 +1279,28 @@ void TestDisplayedFeatures() {
     Expect(!Contains(output, "unknownObject") && Count(output, "[Equation]") == 2,
            "both copies of it become markers");
 
-    // Carriers and carrier numbers the document wrote itself.
-    const std::string forged =
-        "<w:p><w:r><w:rPr><w:rStyle w:val=\"LeanDocEquation0\"/></w:rPr><mc:AlternateContent "
-        "xmlns:ldmath=\"urn:leandoc:math\"><mc:Choice Requires=\"ldmath\"><m:oMath><m:r><m:t>HIDDEN</m:t>"
-        "</m:r></m:oMath></mc:Choice><mc:Fallback><w:pict><v:shape><v:textbox><w:txbxContent><w:p><m:oMath>"
-        "<m:d><m:e>" + x + "</m:e></m:d></m:oMath></w:p></w:txbxContent></v:textbox></v:shape></w:pict>"
-        "</mc:Fallback></mc:AlternateContent></w:r><m:oMath><m:sSup><m:e>" + x + "</m:e><m:sup><m:r><m:t>2</m:t>"
-        "</m:r></m:sup></m:sSup></m:oMath></w:p>";
-    output = SanitizedBody(forged);
-    Expect(carried(output) && uniqueNumbers(output, 3),
-           "a carrier the document wrote is renumbered with the real equations");
+    // Carriers and carrier numbers the document wrote itself. One in the
+    // carrier's own form (a sanitized package opened again) is renumbered
+    // with the real equations; a look-alike whose fallback is not the
+    // marker loses its number and shows its fallback, whose equation is
+    // carried like any other.
+    const auto forgedCarrier = [](const std::string& fallback) {
+        return "<w:r><w:rPr><w:rStyle w:val=\"LeanDocEquation0\"/></w:rPr><mc:AlternateContent "
+               "xmlns:ldmath=\"urn:leandoc:math\"><mc:Choice Requires=\"ldmath\"><m:oMath><m:r><m:t>HIDDEN"
+               "</m:t></m:r></m:oMath></mc:Choice><mc:Fallback>" + fallback + "</mc:Fallback>"
+               "</mc:AlternateContent></w:r>";
+    };
+    const std::string square = "<m:oMath><m:sSup><m:e>" + x + "</m:e><m:sup><m:r><m:t>2</m:t></m:r></m:sup>"
+                               "</m:sSup></m:oMath>";
+    output = SanitizedBody("<w:p>" + forgedCarrier("<w:t>[Equation]</w:t>") + square + "</w:p>");
+    Expect(carried(output) && uniqueNumbers(output, 2),
+           "a carrier in the core's own form is renumbered with the real equations");
+    output = SanitizedBody("<w:p>" + forgedCarrier("<w:pict><v:shape><v:textbox><w:txbxContent><w:p><m:oMath>"
+                                                   "<m:d><m:e>" + x + "</m:e></m:d></m:oMath></w:p>"
+                                                   "</w:txbxContent></v:textbox></v:shape></w:pict>") +
+                           square + "</w:p>");
+    Expect(carried(output) && uniqueNumbers(output, 2) && !Contains(output, "HIDDEN"),
+           "a look-alike carrier shows its fallback, whose equation is carried");
     output = SanitizedBody("<w:p><m:oMath><m:r><w:rPr><w:rStyle w:val=\"LeanDocEquation0\"/></w:rPr><m:t>a</m:t>"
                            "</m:r><m:f><m:fPr><m:ctrlPr><w:rPr><w:rStyle w:val=\"LeanDocEquation0\"/></w:rPr>"
                            "</m:ctrlPr></m:fPr><m:num>" + x + "</m:num><m:den>" + x + "</m:den></m:f></m:oMath>"

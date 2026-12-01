@@ -33,9 +33,9 @@
     { "file": "tables.docx", "expect": { "count": { "table": 1 } } },
     { "file": "equations.docx", "expect": {
       "coreText": false,
-      "text": ["Accent:", "Scripts:", "E=mc2", "F=ma", "The end."],
+      "text": ["Accent:", "Scripts:", "E=mc2", "F=ma", "Text box:", "y\u02dc+(a+b)", "The end."],
       "absentText": ["[Equation]"],
-      "count": { "math": 16, "math mtable": 2, "math mfrac": 2, "math mroot": 1, "math msqrt": 1,
+      "count": { "math": 17, "math mtable": 2, "math mfrac": 2, "math mroot": 1, "math msqrt": 1,
         "math mmultiscripts": 1, "math mphantom": 1, "math munderover": 1, "math msubsup": 2 } } },
     { "file": "drawn-content.docx", "expect": {
       "coreText": false,

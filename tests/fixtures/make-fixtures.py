@@ -1472,12 +1472,21 @@ def equations_fixture():
         body += para(run(f"{name}: ") + f"<m:oMath>{math}</m:oMath>")
     body += para('<m:oMathPara><m:oMath>' + m("E=m") + '<m:sSup><m:e>' + m("c") + '</m:e><m:sup>' +
                  m("2") + '</m:sup></m:sSup></m:oMath><m:oMath>' + m("F=ma") + '</m:oMath></m:oMathPara>')
+    # A text box as Word writes it, its equation in both the DrawingML text
+    # box and the VML fallback docx-preview draws: an accent and a
+    # delimiter without m:dPr, which docx-preview dropped or stopped on.
+    boxed = ('<m:oMath><m:acc><m:accPr><m:chr m:val="\u0303"/></m:accPr><m:e>' + m("y") + '</m:e></m:acc>' +
+             m("+") + '<m:d><m:e>' + m("a+b") + '</m:e></m:d></m:oMath>')
+    body += para(run("Text box: ") + '<w:r><mc:AlternateContent><mc:Choice Requires="wps">' +
+                 wps_text_box(20, boxed) + '</mc:Choice><mc:Fallback>' +
+                 vml_text_box(20, boxed, "width:180pt;height:36pt") +
+                 '</mc:Fallback></mc:AlternateContent></w:r>')
     body += para("The end.")
     package = new_docx("Equations", body)
     write("features/equations.docx", package.build())
     expect("features/equations.docx", "docx", rtl=False, features={},
            outline=[(1, "Equations", 0)],
-           text=["Equations"] + [f"{name}:" for name, _ in equations] + ["", "The end."],
+           text=["Equations"] + [f"{name}:" for name, _ in equations] + ["", "Text box:", "The end."],
            purpose="One equation of each Office Math object, drawn by the reader as MathML, "
                    "so the core reports nothing as not displayed.")
 
