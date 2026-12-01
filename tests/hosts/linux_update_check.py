@@ -610,8 +610,23 @@ def main() -> int:
                   "a store file that is not a key file is not written over")
             check(len(server.requests) == before, "and, as the time could not be saved, no check is made")
 
-            # 8c. A store the host cannot write: the time would not stick, so no
-            # check, however often LeanDoc starts. (Root ignores file modes.)
+            # 8c. A store that can be read but not written: the time would not
+            # stick, so no check. GLib writes through a temporary file named
+            # after the store plus ".XXXXXX"; with a 250-character name that
+            # name is too long, so the write fails even as root.
+            long_store = Path(folder) / ("s" * 246 + ".ini")
+            long_store.write_text(f"[Updates]\nCheck=true\nLastCheck={START}\n", encoding="utf-8")
+            before = len(server.requests)
+            with launch(build, config, server.port, START + 70 * DAY, store=long_store) as app:
+                app.wait_render()
+                settled(app)
+                long_started = "update-check-started" in app.timings
+                app.quit()
+            check(not long_started and len(server.requests) == before,
+                  f"a store whose time cannot be saved starts no check and makes no request ({len(server.requests) - before})")
+            check(f"LastCheck={START}\n" in store_text(long_store), "and it still holds the old time")
+
+            # The same with a read-only folder, which only binds when not root.
             if os.geteuid() == 0:
                 print("SKIP the read-only store case: running as root, which ignores file modes", flush=True)
             else:
