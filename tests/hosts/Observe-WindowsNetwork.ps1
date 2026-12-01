@@ -16,13 +16,16 @@ param(
 # miss a connection shorter than one interval; the largest gap between
 # sample starts is recorded. Writes network-windows.json and .md.
 #
-# Every fixture runs with the optional update check off, its default
-# (UpdateCheck 0 under HKCU\Software\LeanDoc). Then the check is turned on
-# against a fake server on 127.0.0.1 (never GitHub), with the clock injected
-# by --update-check-now: a first launch makes exactly one request, a launch
-# an hour later none, and a launch a day later one more (docs/update-check.md).
-# winhttp.dll, delay-loaded for the check, must be loaded only in the
-# launches that made one.
+# Every launch keeps its update values in a test store under
+# HKCU\Software\LeanDoc-tests (--update-check-store), so the run never reads
+# or writes the user's own UpdateCheck, UpdateCheckLast or UpdateDismissed,
+# and checks at the end that they are exactly as before. The fixtures run
+# with an empty store, so the check is off, its default. Then the check is
+# turned on in a second store, against a fake server on 127.0.0.1 (never
+# GitHub), with the clock injected by --update-check-now: a first launch
+# makes exactly one request, a launch an hour later none, and a launch a day
+# later one more (docs/update-check.md). winhttp.dll, delay-loaded for the
+# check, must be loaded only in the launches that made one.
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -43,12 +46,26 @@ foreach ($left in @(Get-LeanDocProcessesByPath -ExePath $ExePath)) {
 }
 $fixtures = @(Get-ChildItem -LiteralPath (Join-Path $testsRoot 'fixtures\security') -Filter *.docx | Sort-Object Name)
 
-# The update check is off unless the user turns it on; the fixtures run with
-# it off, as a new install has it.
-$settingsKey = 'HKCU:\Software\LeanDoc'
-if (-not (Test-Path -LiteralPath $settingsKey)) { New-Item -Path $settingsKey | Out-Null }
-$savedUpdateCheck = (Get-ItemProperty -LiteralPath $settingsKey -ErrorAction SilentlyContinue).PSObject.Properties['UpdateCheck']
-Set-ItemProperty -LiteralPath $settingsKey -Name 'UpdateCheck' -Type DWord -Value 0
+# The user's own update values, which this run must leave exactly as they
+# are: kind and value of each, or (none).
+function Get-UserUpdateValues {
+    $values = [ordered]@{}
+    $key = Get-Item -LiteralPath 'HKCU:\Software\LeanDoc' -ErrorAction SilentlyContinue
+    foreach ($name in 'UpdateCheck', 'UpdateCheckLast', 'UpdateDismissed') {
+        if ($null -ne $key -and @($key.GetValueNames()) -contains $name) {
+            $values[$name] = '{0}:{1}' -f $key.GetValueKind($name), $key.GetValue($name)
+        } else {
+            $values[$name] = '(none)'
+        }
+    }
+    return $values
+}
+$userUpdateBefore = Get-UserUpdateValues
+$testStoreRoot = 'HKCU:\Software\LeanDoc-tests'
+# Never created, so it reads as the check off.
+$offStore = 's02-off-{0}' -f $PID
+$onStore = 's02-on-{0}' -f $PID
+$onStoreKey = Join-Path $testStoreRoot $onStore
 
 function Test-Loopback([string]$Address) {
     return $Address -in @('127.0.0.1', '::1', '0.0.0.0', '::') -or $Address.StartsWith('127.')
@@ -69,7 +86,7 @@ $rows = @()
 $problems = @()
 foreach ($fixture in $fixtures) {
     [void](Wait-WebView2Idle -TimeoutSeconds 30)
-    $process = Start-LeanDocProcess -ExePath $ExePath -DocumentPaths @($fixture.FullName)
+    $process = Start-LeanDocProcess -ExePath $ExePath -DocumentPaths @($fixture.FullName) -Arguments @("--update-check-store=$offStore")
     $seen = @{}
     $samples = 0
     $largestGap = 0
@@ -172,6 +189,7 @@ $requestLog = Join-Path $out 'update-requests.log'
 $portFile = Join-Path $out 'update-port.txt'
 $stopFile = Join-Path $out 'update-stop.txt'
 Remove-Item -LiteralPath $requestLog, $portFile, $stopFile -Force -ErrorAction SilentlyContinue
+$start = 1764547200
 $server = Start-Job -ScriptBlock $serverScript -ArgumentList $requestLog, $portFile, $stopFile
 $updateRows = @()
 try {
@@ -179,9 +197,8 @@ try {
     while (-not (Test-Path -LiteralPath $portFile) -and [DateTime]::UtcNow -lt $portDeadline) { Start-Sleep -Milliseconds 100 }
     if (-not (Test-Path -LiteralPath $portFile)) { throw 'The fake update server did not start.' }
     $port = [int](Get-Content -LiteralPath $portFile -Raw).Trim()
-    Set-ItemProperty -LiteralPath $settingsKey -Name 'UpdateCheck' -Type DWord -Value 1
-    Remove-ItemProperty -LiteralPath $settingsKey -Name 'UpdateCheckLast', 'UpdateDismissed' -ErrorAction SilentlyContinue
-    $start = 1764547200
+    New-Item -Path $onStoreKey -Force | Out-Null
+    Set-ItemProperty -LiteralPath $onStoreKey -Name 'UpdateCheck' -Type DWord -Value 1
     $smoke = Join-Path $testsRoot 'hosts\fixtures\smoke.docx'
     $launches = @(
         @{ name = 'first launch'; now = $start; expected = 1; winhttp = $true },
@@ -194,7 +211,7 @@ try {
         $info.FileName = $ExePath
         # The check starts after the first page is shown; --exit-after-render
         # quits 3 s after it, which leaves the local request ample time.
-        $info.Arguments = ('--exit-after-render=3000 --update-check-url=http://127.0.0.1:{0}/latest --update-check-now={1} -- "{2}"' -f $port, $launch.now, $smoke)
+        $info.Arguments = ('--exit-after-render=3000 --update-check-store={3} --update-check-url=http://127.0.0.1:{0}/latest --update-check-now={1} -- "{2}"' -f $port, $launch.now, $smoke, $onStore)
         $info.UseShellExecute = $false
         $info.WorkingDirectory = Split-Path -Parent $ExePath
         $process = [System.Diagnostics.Process]::Start($info)
@@ -240,12 +257,24 @@ try {
     [void](Wait-Job -Job $server -Timeout 10)
     Stop-Job -Job $server -ErrorAction SilentlyContinue
     Remove-Job -Job $server -Force -ErrorAction SilentlyContinue
-    if ($null -ne $savedUpdateCheck) {
-        Set-ItemProperty -LiteralPath $settingsKey -Name 'UpdateCheck' -Type DWord -Value ([int]$savedUpdateCheck.Value)
-    } else {
-        Remove-ItemProperty -LiteralPath $settingsKey -Name 'UpdateCheck' -ErrorAction SilentlyContinue
+    $storeValues = Get-ItemProperty -LiteralPath $onStoreKey -ErrorAction SilentlyContinue
+    $storedLast = if ($null -ne $storeValues) { $storeValues.PSObject.Properties['UpdateCheckLast'] } else { $null }
+    if ($null -eq $storedLast -or [int64]$storedLast.Value -ne ($start + 86400)) {
+        $problems += 'update check: the last check time was not saved in the test store'
     }
-    Remove-ItemProperty -LiteralPath $settingsKey -Name 'UpdateCheckLast', 'UpdateDismissed' -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $onStoreKey -Recurse -Force -ErrorAction SilentlyContinue
+    if ((Test-Path -LiteralPath $testStoreRoot) -and
+        @(Get-ChildItem -LiteralPath $testStoreRoot).Count -eq 0 -and
+        @((Get-Item -LiteralPath $testStoreRoot).GetValueNames()).Count -eq 0) {
+        Remove-Item -LiteralPath $testStoreRoot -Force
+    }
+}
+
+$userUpdateAfter = Get-UserUpdateValues
+foreach ($name in $userUpdateBefore.Keys) {
+    if ($userUpdateBefore[$name] -ne $userUpdateAfter[$name]) {
+        $problems += ('the user''s own {0} changed from {1} to {2}' -f $name, $userUpdateBefore[$name], $userUpdateAfter[$name])
+    }
 }
 
 $result = [pscustomobject]@{

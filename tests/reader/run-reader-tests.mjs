@@ -867,9 +867,9 @@ describe("version and update check in the reader", () => {
   }
 
   test("the settings panel names the host's version", async () => {
-    await withHost({ version: "0.5.0" }, async (host) => {
+    await withHost({ version: "0.9.0" }, async (host) => {
       await openSettingsPanel(host);
-      assert.equal(await host.page.textContent("#settingsVersion"), "LeanDoc 0.5.0");
+      assert.equal(await host.page.textContent("#settingsVersion"), "LeanDoc 0.9.0");
       await host.send({ type: "host", platform: "linux", version: "0.10.12", editor: { kind: "web", label: "" }, tabs: true });
       assert.equal(await host.page.textContent("#settingsVersion"), "LeanDoc 0.10.12", "the version is the host's");
       await host.send({ type: "host", platform: "linux", version: "<b>x</b>", editor: { kind: "web", label: "" }, tabs: true });
@@ -878,9 +878,11 @@ describe("version and update check in the reader", () => {
   });
 
   test("a Store host offers no update check, and the page posts nothing about one", async () => {
-    await withHost({}, async (host) => {
+    await withHost({ version: "0.9.0" }, async (host) => {
       await openSettingsPanel(host);
       assert.equal(await host.page.isHidden("#settingsUpdates"), true, "no setting without updateCheck");
+      assert.equal(await host.page.textContent("#settingsVersion"), "LeanDoc 0.9.0", "the version line stays");
+      assert.equal(await host.page.isVisible("#settingsVersion"), true);
       await host.send({ type: "update", version: "9.0.0" });
       assert.equal(await host.page.isHidden("#updateBar"), true, "no notice without the check");
       assert.deepEqual(host.messages.filter((message) => /update|release/i.test(message.type)), []);
@@ -892,6 +894,8 @@ describe("version and update check in the reader", () => {
       await openSettingsPanel(host);
       assert.equal(await host.page.isVisible("#settingsUpdates"), true);
       assert.equal(await host.page.isChecked("#settingsUpdateCheck"), false, "off unless the user turns it on");
+      await host.send({ type: "update", version: "0.10.0" });
+      assert.equal(await host.page.isHidden("#updateBar"), true, "no notice while the check is off");
       const label = await host.page.evaluate(() => {
         const input = document.getElementById("settingsUpdateCheck");
         return { name: input.closest("label").textContent.trim(), note: document.getElementById(input.getAttribute("aria-describedby")).textContent };
@@ -932,20 +936,36 @@ describe("version and update check in the reader", () => {
     });
   });
 
+  test("turning the check off hides its notice, and a late answer shows nothing", async () => {
+    await withHost({ updateCheck: { available: true, enabled: true } }, async (host) => {
+      await host.send({ type: "update", version: "0.10.0" });
+      await host.page.waitForSelector("#updateBar:not([hidden])");
+      await openSettingsPanel(host);
+      const off = host.waitFor((message) => message.type === "setUpdateCheck" && message.enabled === false);
+      await host.page.uncheck("#settingsUpdateCheck");
+      await off;
+      assert.equal(await host.page.isHidden("#updateBar"), true, "the notice goes with the check");
+      await host.send({ type: "update", version: "0.10.1" });
+      assert.equal(await host.page.isHidden("#updateBar"), true, "an answer after the check was turned off shows nothing");
+      await host.page.check("#settingsUpdateCheck");
+      assert.equal(await host.page.isHidden("#updateBar"), true, "turning it on again does not bring back an old answer");
+    });
+  });
+
   test("a package manager install shows its upgrade command instead of the button", async () => {
     await withHost({ updateCheck: { available: true, enabled: true }, language: "ja", systemLanguage: "en-US" }, async (host) => {
-      await host.send({ type: "update", version: "0.5.0", command: "winget upgrade abooodbah.LeanDoc" });
+      await host.send({ type: "update", version: "0.10.0", command: "winget upgrade abooodbah.LeanDoc" });
       await host.page.waitForSelector("#updateBar:not([hidden])");
       assert.equal(await host.page.isHidden("#updateOpen"), true, "no button");
       assert.equal(await host.page.textContent("#updateCommandText"), "winget upgrade abooodbah.LeanDoc");
-      assert.equal(await host.page.textContent("#updateText"), "バージョン 0.5.0 が公開されています。");
+      assert.equal(await host.page.textContent("#updateText"), "バージョン 0.10.0 が公開されています。");
       const names = await host.page.evaluate(() => ({
         bar: document.getElementById("updateBar").getAttribute("aria-label"),
         dismiss: document.getElementById("updateDismiss").getAttribute("aria-label")
       }));
       assert.deepEqual(names, { bar: "新しいバージョン", dismiss: "閉じる" });
       await host.page.evaluate(() => document.querySelector('input[name="settings-language"][value="zh-CN"]').click());
-      assert.equal(await host.page.textContent("#updateText"), "版本 0.5.0 已发布。", "the notice follows the language");
+      assert.equal(await host.page.textContent("#updateText"), "版本 0.10.0 已发布。", "the notice follows the language");
     });
   });
 
@@ -954,7 +974,7 @@ describe("version and update check in the reader", () => {
     const themes = [["system", "light"], ["system", "dark"], ["light", "light"], ["dark", "dark"], ["dim", "dark"], ["dusk", "dark"]];
     for (const [theme, colorScheme] of themes) {
       await withHost({ theme, colorScheme, updateCheck: { available: true, enabled: true } }, async (host) => {
-        await host.send({ type: "update", version: "0.5.0" });
+        await host.send({ type: "update", version: "0.10.0" });
         await openSettingsPanel(host);
         await host.page.evaluate(axeSource);
         const violations = await host.page.evaluate(async () => {

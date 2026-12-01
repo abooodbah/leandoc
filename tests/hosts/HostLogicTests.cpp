@@ -441,11 +441,11 @@ void TestUpdateCheck() {
                          unsigned patch) {
         return value && value->major == major && value->minor == minor && value->patch == patch;
     };
-    Check(same(version("0.5.0"), 0, 5, 0), "a plain version parses");
+    Check(same(version("0.9.0"), 0, 9, 0), "a plain version parses");
     Check(same(version("v0.10.2"), 0, 10, 2), "a tag with a v parses");
     Check(same(version("12345.0.99999"), 12345, 0, 99999), "five digits per part");
-    for (const char* bad : {"", "v", "0.5", "0.5.0.1", "0.5.0-beta.1", "0.05.0", "123456.0.0",
-                            " 0.5.0", "0.5.0 ", "0..5", "0.5.x", "vv0.5.0", "+0.5.0", "0.5.0\n"}) {
+    for (const char* bad : {"", "v", "0.9", "0.9.0.1", "0.9.0-beta.1", "0.09.0", "123456.0.0",
+                            " 0.9.0", "0.9.0 ", "0..9", "0.9.x", "vv0.9.0", "+0.9.0", "0.9.0\n"}) {
         Check(!version(bad), "not a version: a pre-release, a leading zero, or junk");
     }
     const up::Version current{0, 9, 0};
@@ -500,6 +500,65 @@ void TestUpdateCheck() {
         }
     }
     Check(requests == 3, "hourly launches over three days make three requests");
+
+    // Test mode: a smoke test or any test hook. The update values never come
+    // from or go to the user's settings then, and a check runs only against a
+    // test address, never in a smoke test.
+    using up::UpdateValues;
+    const auto rules = [](bool smoke, bool hook, bool address, bool store) {
+        return up::RulesForLaunch(smoke, hook, address, store);
+    };
+    Check(rules(false, false, false, false).mayCheck &&
+              rules(false, false, false, false).values == UpdateValues::UserSettings,
+          "a normal launch may check and uses the user's settings");
+    Check(!rules(true, false, false, false).mayCheck, "a smoke test never checks");
+    Check(!rules(true, true, true, true).mayCheck, "a smoke test never checks, even with a test address");
+    Check(rules(true, false, false, false).values == UpdateValues::Memory,
+          "a smoke test never uses the user's settings");
+    Check(!rules(false, true, false, false).mayCheck, "a test hook without a test address does not check");
+    Check(rules(false, true, false, false).values == UpdateValues::Memory,
+          "a test hook keeps the update values in memory");
+    Check(!rules(false, true, false, true).mayCheck &&
+              rules(false, true, false, true).values == UpdateValues::TestStore,
+          "a test store alone does not check, and holds the values");
+    Check(rules(false, true, true, false).mayCheck &&
+              rules(false, true, true, false).values == UpdateValues::Memory,
+          "a test address checks, with the values in memory");
+    Check(rules(false, true, true, true).mayCheck &&
+              rules(false, true, true, true).values == UpdateValues::TestStore,
+          "a test address with a test store");
+    Check(rules(false, false, true, false).values != UpdateValues::UserSettings &&
+              rules(false, false, false, true).values != UpdateValues::UserSettings,
+          "the update check's own hooks are test mode too");
+
+    // --update-check-store: a name on Windows and macOS, an absolute path on Linux.
+    using up::TestStoreKind;
+    Check(up::ParseTestStoreFlag("--update-check-store=s02.run_1-A", TestStoreKind::Name) ==
+              std::optional<std::string>("s02.run_1-A"),
+          "a test store name");
+    Check(up::ParseTestStoreFlag("--update-check-store=" + std::string(64, 'a'), TestStoreKind::Name).has_value() &&
+              !up::ParseTestStoreFlag("--update-check-store=" + std::string(65, 'a'), TestStoreKind::Name),
+          "a test store name has 1 to 64 characters");
+    for (const char* bad : {"--update-check-store=", "--update-check-store=a\\b", "--update-check-store=a/b",
+                            "--update-check-store=a b", "--update-check-store=..", "--update-check-store=\xc3\xa9"}) {
+        Check(!up::ParseTestStoreFlag(bad, TestStoreKind::Name), "a test store name with other characters is refused");
+    }
+    Check(!up::ParseTestStoreFlag("--update-check-store=io.github.abooodbah.LeanDoc", TestStoreKind::Name,
+                                  "io.github.abooodbah.leandoc"),
+          "the app's own defaults are never a test store");
+    Check(up::ParseTestStoreFlag("--update-check-store=/tmp/x/store.ini", TestStoreKind::Path) ==
+              std::optional<std::string>("/tmp/x/store.ini"),
+          "a test store path");
+    Check(!up::ParseTestStoreFlag("--update-check-store=store.ini", TestStoreKind::Path) &&
+              !up::ParseTestStoreFlag("--update-check-store=", TestStoreKind::Path),
+          "a test store path must be absolute");
+
+    // The notice: only while the check is on, for a found version that is
+    // not dismissed.
+    Check(up::ShowsNotice(true, up::Version{0, 10, 0}, ""), "a found version shows while the check is on");
+    Check(!up::ShowsNotice(false, up::Version{0, 10, 0}, ""), "nothing shows once the check is off");
+    Check(!up::ShowsNotice(true, std::nullopt, ""), "nothing found, nothing shown");
+    Check(!up::ShowsNotice(true, up::Version{0, 10, 0}, "0.10.0"), "a dismissed version is not shown");
 
     // Where the Windows copy came from.
     using up::InstallSource;

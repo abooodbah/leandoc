@@ -12,6 +12,10 @@ address on 127.0.0.1 and --update-check-now with an injected clock. Checks
   and no server at all show nothing, and the window keeps working;
 - the release page button opens nothing the answer names (the host builds
   the address), and a dismissed version stays dismissed;
+- a launch with test hooks keeps the update values in the test store given
+  by --update-check-store (or in memory), never in the user's settings,
+  and checks only a test address on 127.0.0.1;
+- turning the check off while its request is in flight drops the answer;
 - the check starts after the first page, a redirect is not followed, the
   time is saved before the request, a smoke test never checks, and the
   host stops reading a 64 MiB answer soon after its first MiB.
@@ -58,6 +62,7 @@ class FakeGitHub:
         self.body = b"{}"
         self.redirect = ""
         self.stream_bytes = 0
+        self.delay = 0.0
         self.sent = 0
         self.aborted = False
         self.requests: list[dict] = []
@@ -66,6 +71,8 @@ class FakeGitHub:
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_GET(self):  # noqa: N802
                 server.requests.append({"path": self.path, "headers": {k.lower(): v for k, v in self.headers.items()}})
+                if server.delay:
+                    time.sleep(server.delay)
                 if server.redirect and self.path == "/latest":
                     self.send_response(302)
                     self.send_header("Location", server.redirect)
@@ -110,6 +117,7 @@ class FakeGitHub:
         self.status = 200
         self.redirect = ""
         self.stream_bytes = 0
+        self.delay = 0.0
         self.body = json.dumps({
             "tag_name": tag, "draft": draft, "prerelease": prerelease,
             "html_url": "https://evil.invalid/release", "body": "Notes",
@@ -136,10 +144,16 @@ def bump(version: str, minor: int) -> str:
     return f"{major}.{middle + minor}.0"
 
 
-def launch(build, config, server_port, now, documents=(SMOKE,), env=None):
+# The test store: every launch keeps its update values here, never in the
+# user's settings.ini (core/UpdateCheck.h, test mode).
+STORE = Path("/nonexistent")
+
+
+def launch(build, config, server_port, now, documents=(SMOKE,), env=None, store=None):
     return Session(build, documents, config_dir=config, env=env,
                    extra_args=[f"--update-check-url=http://127.0.0.1:{server_port}/latest",
-                               f"--update-check-now={now}"])
+                               f"--update-check-now={now}",
+                               f"--update-check-store={store or STORE}"])
 
 
 def fake_browser(root: Path, config: Path) -> tuple[dict, Path]:
@@ -199,7 +213,17 @@ def settings_text(config: Path) -> str:
     return path.read_text(encoding="utf-8") if path.exists() else ""
 
 
+def store_text(store: Path | None = None) -> str:
+    path = store or STORE
+    return path.read_text(encoding="utf-8") if path.exists() else ""
+
+
+# The user's own settings, which no test launch may change.
+USER_SETTINGS = "[Reader]\nTheme=dusk\n\n[Updates]\nCheck=false\nLastCheck=123\nDismissed=0.0.1\n"
+
+
 def main() -> int:
+    global STORE
     build = Build.find(sys.argv[1] if len(sys.argv) > 1 else None)
     server = FakeGitHub()
     version = current_version()
@@ -207,6 +231,9 @@ def main() -> int:
     try:
         with tempfile.TemporaryDirectory(prefix="leandoc-update-") as folder:
             config = Path(folder) / "config"
+            STORE = Path(folder) / "store" / "updates.ini"
+            (config / "leandoc").mkdir(parents=True)
+            (config / "leandoc" / "settings.ini").write_text(USER_SETTINGS, encoding="utf-8")
 
             # 1. Off by default: no request at all.
             server.release("v" + newer)
@@ -238,8 +265,8 @@ def main() -> int:
                 check("cookie" not in headers, "no cookie is sent")
                 check(set(headers) <= {"host", "user-agent", "accept", "accept-encoding", "connection"},
                       f"no other header ({sorted(headers)})")
-            text = settings_text(config)
-            check("Check=true" in text and f"LastCheck={START}" in text, "the choice and the time are saved")
+            text = store_text()
+            check("Check=true" in text and f"LastCheck={START}" in text, "the choice and the time are saved in the test store")
 
             # 3. Same day, later: no request, even with the setting on.
             with launch(build, config, server.port, START + DAY - 60) as app:
@@ -247,6 +274,36 @@ def main() -> int:
                 settled(app)
                 app.quit()
             check(len(server.requests) == 1, f"a launch the same day makes no request ({len(server.requests)})")
+
+            # 3b. A launch with test hooks (this harness's --trace-timing and
+            # --test-script) but no test address never checks, even with the
+            # setting on and a check due, so a harness cannot reach GitHub.
+            # Any proxy is pointed at a closed port in case it tried.
+            hooks = Path(folder) / "hooks"
+            hooks_store = Path(folder) / "hooks-store.ini"
+            hooks_store.write_text("[Updates]\nCheck=true\nLastCheck=0\n", encoding="utf-8")
+            nowhere = "http://127.0.0.1:9"
+            blocked = {name: nowhere for name in ("http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY",
+                                                  "all_proxy", "ALL_PROXY")}
+            blocked.update(no_proxy="", NO_PROXY="")
+            with Session(build, (SMOKE,), config_dir=hooks, settings="[Updates]\nCheck=true\n", env=blocked,
+                         extra_args=[f"--update-check-now={START}", f"--update-check-store={hooks_store}"]) as app:
+                app.wait_render()
+                state = notice(app)
+                check(state["setting"], "a test store's setting is what the page shows")
+                time.sleep(2)
+                check("update-check-started" not in app.timings,
+                      "a launch with test hooks and no test address does not check")
+                app.quit()
+            check(f"LastCheck={START}" not in store_text(hooks_store) + settings_text(hooks),
+                  "and saves no check time")
+            with Session(build, (SMOKE,), config_dir=hooks, env=blocked) as app:
+                app.wait_render()
+                check(not notice(app)["setting"],
+                      "a test launch never reads the user's settings: without a store the check is off")
+                time.sleep(2)
+                check("update-check-started" not in app.timings, "and does not check")
+                app.quit()
 
             # 4. A day later: one more request. Dismissing hides that version for good.
             with launch(build, config, server.port, START + DAY) as app:
@@ -260,7 +317,7 @@ def main() -> int:
                 app.wait("document.getElementById('updateBar').hidden")
                 app.quit()
             check(len(server.requests) == 2, f"a day later makes one more request ({len(server.requests)})")
-            check(f"Dismissed={newer}" in settings_text(config), "the dismissed version is saved")
+            check(f"Dismissed={newer}" in store_text(), "the dismissed version is saved")
             with launch(build, config, server.port, START + 2 * DAY) as app:
                 app.wait_render()
                 settled(app)
@@ -316,8 +373,29 @@ def main() -> int:
                 state = notice(app)
                 check(not state["shown"] and state["state"] == "ready", "offline: nothing shown, the document stays")
                 app.quit()
-            check(f"LastCheck={START + 20 * DAY}" in settings_text(config),
+            check(f"LastCheck={START + 20 * DAY}" in store_text(),
                   "the time is saved before the request, so a failed check counts too")
+
+            # 6b. Turned off while its request is in flight: the late answer
+            # shows nothing and is not kept.
+            server.release("v" + bump(version, 2))
+            server.delay = 3.0
+            before = len(server.requests)
+            with launch(build, config, server.port, START + 22 * DAY) as app:
+                app.wait_render()
+                app.wait_timing("update-check-started", timeout=15)
+                app.js("const box = document.getElementById('settingsUpdateCheck'); box.checked = false;"
+                       " box.dispatchEvent(new Event('change')); return true;")
+                app.wait_timing("update-check-finished", timeout=15)
+                time.sleep(1.5)
+                check(not notice(app)["shown"], "a check turned off in flight shows nothing")
+                app.js("const box = document.getElementById('settingsUpdateCheck'); box.checked = true;"
+                       " box.dispatchEvent(new Event('change')); return true;")
+                time.sleep(1.5)
+                check(not notice(app)["shown"], "turning it on again does not show the dropped answer")
+                app.quit()
+            server.delay = 0.0
+            check(len(server.requests) == before + 1, "and makes no second request in that launch")
 
             # 7. The release page: only for the version found, built by the host.
             server.release("v" + bump(version, 3))
@@ -337,14 +415,23 @@ def main() -> int:
             before = len(server.requests)
             env = dict(os.environ, XDG_CONFIG_HOME=str(config), LEANDOC_ASSETS_DIR=str(build.assets),
                        LEANDOC_TEST_TAG=RUN_TAG, WEBKIT_DISABLE_COMPOSITING_MODE="1", GTK_A11Y="none")
+            check("Check=true" in store_text(), "the test store has the check on for the smoke test")
             smoke = subprocess.run([str(build.binary), f"--update-check-url=http://127.0.0.1:{server.port}/latest",
-                                    f"--update-check-now={START + 40 * DAY}", "--smoke-test", str(SMOKE)],
+                                    f"--update-check-now={START + 40 * DAY}", f"--update-check-store={STORE}",
+                                    "--smoke-test", str(SMOKE)],
                                    env=env, capture_output=True, timeout=60)
             time.sleep(1)
             check(smoke.returncode == 0, f"the smoke test passes ({smoke.returncode})")
             check(len(server.requests) == before, f"a smoke test makes no request ({len(server.requests) - before})")
             check(all("cookie" not in request["headers"] for request in server.requests),
                   f"no request carries a cookie ({len(server.requests)} requests)")
+
+            # 9. None of these launches touched the user's own update values,
+            # and saving the other settings kept the [Updates] group.
+            text = settings_text(config)
+            check("Check=false" in text and "LastCheck=123" in text and "Dismissed=0.0.1" in text,
+                  "the user's own update values are unchanged")
+            check("Theme=dusk" in text and "Recent=" in text, "and the other settings were saved beside them")
     finally:
         server.close()
     wait_for_no_leftovers()
