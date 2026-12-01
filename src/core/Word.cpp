@@ -656,6 +656,10 @@ private:
     // the fallback (a text box's VML copy), and must never read an equation.
     // The copy in the mc:Choice carries the count.
     void WalkFallback(pugi::xml_node element, const QName& name) {
+        if (name.Is(Ns::W, "rStyle") &&
+            IsCarrierStyle(FindAttribute(scope_, element, Ns::W, "val").value())) {
+            sawCarrierStyle_ = true;
+        }
         if (name.Is(Ns::M, "oMath") || name.Is(Ns::M, "oMathPara")) {
             const MathPlace place = PlaceMath();
             if (place == MathPlace::Drawn && IsMathDrawn(element)) {
@@ -1724,12 +1728,33 @@ public:
             if (!parent) {
                 continue;
             }
+            // The namespaces the run, its mc:AlternateContent, and its
+            // mc:Choice declare go with each moved child, the nearest first,
+            // as Sanitizer::Unwrap does: a prefix declared there only would
+            // otherwise be unbound.
+            std::vector<pugi::xml_attribute> declarations;
+            for (pugi::xml_node level = carrier.second; level && level != parent;
+                 level = level.parent()) {
+                for (pugi::xml_attribute attribute = level.first_attribute(); attribute;
+                     attribute = attribute.next_attribute()) {
+                    if (std::strncmp(attribute.name(), "xmlns", 5) == 0) {
+                        declarations.push_back(attribute);
+                    }
+                }
+            }
             std::vector<pugi::xml_node> content;
             for (pugi::xml_node child = carrier.second.first_child(); child;
                  child = child.next_sibling()) {
                 content.push_back(child);
             }
             for (pugi::xml_node child : content) {
+                if (child.type() == pugi::node_element) {
+                    for (const pugi::xml_attribute& declaration : declarations) {
+                        if (!child.attribute(declaration.name())) {
+                            child.append_attribute(declaration.name()) = declaration.value();
+                        }
+                    }
+                }
                 parent.insert_move_before(child, run);
             }
             parent.remove_child(run);

@@ -856,21 +856,53 @@
   // its style, or a placeholder left in place. The fidelity bar counts each
   // one as not displayed, so the bar stays true. A header's or footer's
   // copy on every page counts once.
+  // The page keeps a document id as data-ld-anchor (prepareDocumentDom).
   function countMissedEquations() {
     var seen = new Set();
-    var count = 0;
-    elements.docBody.querySelectorAll('span[id^="ld-math-"], span[class*="leandocequation" i]').forEach(function (node) {
-      var repeated = node.closest("header, footer");
-      if (repeated) {
-        var key = repeated.nodeName + " " + (node.id || node.className);
-        if (seen.has(key)) {
-          return;
-        }
-        seen.add(key);
+    elements.docBody.querySelectorAll('[data-ld-anchor^="ld-math-"], [data-ld-anchor^="ld-eq-"]')
+      .forEach(function (node) {
+        seen.add(node.getAttribute("data-ld-anchor"));
+      });
+    return seen.size;
+  }
+
+  // Each carrier run the page did not turn into a placeholder (the
+  // equation code did not load, or refused that equation) gets an id of its
+  // part and number. Carrier numbers restart in every part, and a header
+  // repeats on each of its pages, so the bar counts each id once.
+  var CARRIER_STYLE = /^LeanDocEquation(\d+)$/;
+
+  function markUnconvertedCarriers(doc) {
+    (doc && Array.isArray(doc.parts) ? doc.parts : []).forEach(function (part, partIndex) {
+      if (!part) {
+        return;
       }
-      count += 1;
+      var stack = [];
+      if (part.body) {
+        stack.push(part.body);
+      }
+      if (part.rootElement) {
+        stack.push(part.rootElement);
+      }
+      (Array.isArray(part.notes) ? part.notes : []).forEach(function (note) {
+        stack.push(note);
+      });
+      while (stack.length) {
+        var element = stack.pop();
+        if (!element || typeof element !== "object") {
+          continue;
+        }
+        var match = element.type === "run" && typeof element.styleName === "string"
+          ? CARRIER_STYLE.exec(element.styleName) : null;
+        if (match && !element.id) {
+          element.id = "ld-eq-" + partIndex + "-" + match[1];
+          continue;
+        }
+        (Array.isArray(element.children) ? element.children : []).forEach(function (child) {
+          stack.push(child);
+        });
+      }
     });
-    return count;
   }
 
   function withMissedEquations(report, missed) {
@@ -974,6 +1006,9 @@
         } catch (_error) {
           mathTrees = [];
         }
+      }
+      if (cache.equations) {
+        markUnconvertedCarriers(parsed);
       }
       var prepared = Fixups.prepareModel(parsed);
       var entry = {
