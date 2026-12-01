@@ -730,6 +730,9 @@ void TestFirstRun() {
                   std::optional<std::string>("/tmp/first.ini") &&
               !fr::ParseTestStoreFlag("--update-check-store=x", leandoc::update::TestStoreKind::Name),
           "--first-run-store takes the same values as --update-check-store");
+    Check(leandoc::update::IsTestHookArgument("--first-run-store=d3") &&
+              leandoc::update::IsTestHookArgument("--first-run-store=not valid"),
+          "--first-run-store, valid or not, is a test hook");
 }
 
 int main() {

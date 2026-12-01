@@ -168,10 +168,40 @@ def main() -> int:
         check(smoke.returncode == 0, f"the smoke test passes ({smoke.returncode})")
         check(not smoke_store.exists(), "a smoke test records no first run")
 
-        # 8. The user's own settings were never given a first-run record.
+        # 8. The user's own settings were never given a first-run record, and
+        # they cannot be named as the first-run store.
         saved = text(user_settings)
         check("[FirstRun]" not in saved, "test launches never write the user's first-run record")
         check("Theme=dusk" in saved, "and the user's other settings are kept")
+        refused = subprocess.run([str(build.binary), f"--first-run-store={user_settings}", str(SMOKE)],
+                                 env=env, capture_output=True, timeout=30)
+        check(refused.returncode == 2 and text(user_settings) == saved,
+              f"the user's settings.ini is refused as the first-run store ({refused.returncode})")
+
+        # 9. Without test hooks the first run is recorded in the user's own
+        # settings when the first page is shown, beside the other settings.
+        plain_config = root / "plain-config"
+        (plain_config / "leandoc").mkdir(parents=True)
+        plain_ini = plain_config / "leandoc" / "settings.ini"
+        plain_ini.write_text(f"[Reader]\nTheme=dusk\n\n[Updates]\nCheck=false\nLastCheck={int(time.time())}\n",
+                             encoding="utf-8")
+        plain = dict(env, XDG_CONFIG_HOME=str(plain_config))
+        first_launch = subprocess.Popen([str(build.binary), "--", str(SMOKE)], env=plain,
+                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            deadline = time.monotonic() + 20
+            while "[FirstRun]" not in text(plain_ini) and time.monotonic() < deadline:
+                time.sleep(0.2)
+        finally:
+            first_launch.terminate()
+            try:
+                first_launch.wait(timeout=15)
+            except subprocess.TimeoutExpired:
+                first_launch.kill()
+        saved = text(plain_ini)
+        check("[FirstRun]" in saved and "Shown=true" in saved,
+              "a launch without test hooks records its first run in the user's settings")
+        check("Theme=dusk" in saved and "Check=false" in saved, "and leaves the other settings as they were")
     wait_for_no_leftovers()
     print(f"{len(failures)} failure(s)")
     return 1 if failures else 0
