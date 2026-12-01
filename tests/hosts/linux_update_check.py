@@ -625,6 +625,16 @@ def main() -> int:
             check(not long_started and len(server.requests) == before,
                   f"a store whose time cannot be saved starts no check and makes no request ({len(server.requests) - before})")
             check(f"LastCheck={START}\n" in store_text(long_store), "and it still holds the old time")
+            with launch(build, config, server.port, START + 70 * DAY, store=long_store) as app:
+                app.wait_render()
+                settled(app)
+                app.js("const box = document.getElementById('settingsUpdateCheck'); box.checked = false;"
+                       " box.dispatchEvent(new Event('change')); return true;")
+                time.sleep(2)
+                long_ticked = app.js("return document.getElementById('settingsUpdateCheck').checked;")
+                app.quit()
+            check(long_ticked and "Check=true" in store_text(long_store),
+                  "unticking there does not stick, and the box shows the check still on, as the next launch will be")
 
             # The same with a read-only folder, which only binds when not root.
             if os.geteuid() == 0:
