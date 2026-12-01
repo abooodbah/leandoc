@@ -15,7 +15,9 @@ address on 127.0.0.1 and --update-check-now with an injected clock. Checks
 - a launch with test hooks keeps the update values in the test store given
   by --update-check-store (or in memory), never in the user's settings,
   and checks only a test address on 127.0.0.1;
-- turning the check off while its request is in flight drops the answer;
+- turning the check off while its request is in flight drops the answer,
+  and turning it off forgets a version found (its release page no longer
+  opens);
 - the check starts after the first page, a redirect is not followed, the
   time is saved before the request, a smoke test never checks, and the
   host stops reading a 64 MiB answer soon after its first MiB.
@@ -381,7 +383,8 @@ def main() -> int:
             server.release("v" + bump(version, 2))
             server.delay = 3.0
             before = len(server.requests)
-            with launch(build, config, server.port, START + 22 * DAY) as app:
+            late_env, late_opened = fake_browser(Path(folder) / "desktop-late", config)
+            with launch(build, config, server.port, START + 22 * DAY, env=late_env) as app:
                 app.wait_render()
                 app.wait_timing("update-check-started", timeout=15)
                 app.js("const box = document.getElementById('settingsUpdateCheck'); box.checked = false;"
@@ -393,6 +396,10 @@ def main() -> int:
                        " box.dispatchEvent(new Event('change')); return true;")
                 time.sleep(1.5)
                 check(not notice(app)["shown"], "turning it on again does not show the dropped answer")
+                app.js("webkit.messageHandlers.leandoc.postMessage("
+                       f"JSON.stringify({{type: 'openRelease', version: '{bump(version, 2)}'}})); return true;")
+                check(opened_lines(late_opened, wait=2.0) == [],
+                      "and keeps nothing: the dropped version's release page does not open")
                 app.quit()
             server.delay = 0.0
             check(len(server.requests) == before + 1, "and makes no second request in that launch")
@@ -407,9 +414,18 @@ def main() -> int:
                        "JSON.stringify({type: 'openRelease', version: '9.9.9'})); return true;")
                 app.js("document.getElementById('updateOpen').click(); return true;")
                 lines = opened_lines(opened)
+                # Turning the check off forgets the version found: turned on
+                # again, its release page no longer opens.
+                for enabled in ("false", "true"):
+                    app.js("const box = document.getElementById('settingsUpdateCheck');"
+                           f" box.checked = {enabled}; box.dispatchEvent(new Event('change')); return true;")
+                app.js("webkit.messageHandlers.leandoc.postMessage("
+                       f"JSON.stringify({{type: 'openRelease', version: '{bump(version, 3)}'}})); return true;")
+                after_off = opened_lines(opened, wait=2.0)
                 app.quit()
             page = f"https://github.com/abooodbah/leandoc/releases/tag/v{bump(version, 3)}"
             check(lines == [page], f"only the release page the host built opens ({lines})")
+            check(after_off == [page], f"turning the check off forgets the version found ({after_off})")
 
             # 8. A smoke test never checks, even with the setting on and a check due.
             before = len(server.requests)
