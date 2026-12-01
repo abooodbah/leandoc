@@ -361,6 +361,7 @@ export function defaultReport(bytes) {
     sourceBytes: bytes.length,
     features: [],
     outline: [],
+    equations: 0,
     properties: { title: "", creator: "", rightToLeft: false }
   };
 }

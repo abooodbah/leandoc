@@ -6,7 +6,7 @@
 // LEANDOC_INSPECT must name leandoc-inspect; LEANDOC_ASSETS may name an
 // already staged asset folder (for comparing two builds).
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { FakeHost, launchBrowser, stageAssets } from "../fake-host.mjs";
@@ -20,6 +20,43 @@ function sanitize(file) {
   const output = path.join(mkdtempSync(path.join(os.tmpdir(), "leandoc-perf-")), "document.docx");
   execFileSync(inspect, ["--write-sanitized", output, file], { stdio: "pipe" });
   return { bytes: readFileSync(output), report };
+}
+
+// Private bytes (Private_Clean + Private_Dirty) of a process's descendants,
+// from /proc. The process itself is not counted.
+function linuxTreePrivate(rootPid) {
+  const parents = new Map();
+  for (const entry of readdirSync("/proc")) {
+    if (!/^\d+$/.test(entry)) {
+      continue;
+    }
+    try {
+      const stat = readFileSync(`/proc/${entry}/stat`, "utf8");
+      parents.set(Number(entry), Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[1]));
+    } catch {
+      // The process exited.
+    }
+  }
+  const tree = [rootPid];
+  for (let index = 0; index < tree.length; index += 1) {
+    for (const [pid, parent] of parents) {
+      if (parent === tree[index]) {
+        tree.push(pid);
+      }
+    }
+  }
+  let total = 0;
+  for (const pid of tree.slice(1)) {
+    try {
+      const rollup = readFileSync(`/proc/${pid}/smaps_rollup`, "utf8");
+      for (const match of rollup.matchAll(/^Private_(Clean|Dirty):\s+(\d+) kB/gm)) {
+        total += Number(match[2]) * 1024;
+      }
+    } catch {
+      // The process exited.
+    }
+  }
+  return total;
 }
 
 const assets = process.env.LEANDOC_ASSETS || stageAssets();
@@ -94,6 +131,11 @@ try {
       const bytesUsed = execFileSync("powershell", ["-NoProfile", "-Command",
         "(Get-Process chrome-headless-shell | Measure-Object PrivateMemorySize64 -Sum).Sum"], { encoding: "utf8" });
       stats.privateMiB = Math.round(Number(bytesUsed.trim()) / 1048576);
+    } else if (process.env.LEANDOC_MEM && process.platform === "linux") {
+      // The same measure on Linux: private memory (smaps_rollup) of every
+      // process this script started, which is the browser and its children.
+      await new Promise((resolve) => setTimeout(resolve, 3000));
+      stats.privateMiB = Math.round(linuxTreePrivate(process.pid) / 1048576 * 10) / 10;
     }
     console.log(`${path.basename(file)}\tprivate ${stats.privateMiB ?? "-"} MiB\tpages ${rendered.pages}\t${ms} ms\tnodes ${stats.nodes}\tstyled ${stats.styled}\tstyleChars ${stats.styleChars}\theap ${stats.heap} MiB`);
     if (process.env.LEANDOC_PROPS) {

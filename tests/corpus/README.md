@@ -42,10 +42,10 @@ What the corpus found, all fixed:
 - `strict-lockedcanvas.docx` holds a DrawingML locked canvas that was not
   counted. It now counts as one shape.
 - `math-mso2k7.docx`, `shapes-with-text.docx`, `ChronologicalResume.dotx`,
-  and others hold equations and VML text boxes that docx-preview does draw.
-  The core now counts them only where it does not (see
-  `FeatureIsNotDisplayed()` in `src/core/DocCore.cpp`); these files were
-  rendered with docx-preview 0.4.1 in Chromium to confirm the counts.
+  and others hold equations and VML text boxes that the reader draws. The
+  core counts them only where it does not (see `FeatureIsNotDisplayed()` in
+  `src/core/DocCore.cpp`); these files were rendered in Chromium to confirm
+  the counts. The reader now draws equations itself (`assets/math.js`).
 
 | name | kind | ok | errorCode | features | ms | status |
 | --- | --- | --- | --- | --- | --- | --- |
