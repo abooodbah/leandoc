@@ -89,6 +89,7 @@ function Test-StaticInvariants {
     Assert-Match $app 'WINHTTP_AUTOLOGON_SECURITY_LEVEL_HIGH' 'The update check must never offer Windows credentials.'
     Assert-Match $app 'WINHTTP_DISABLE_COOKIES \| WINHTTP_DISABLE_REDIRECTS' 'The update check must send no cookie and follow no redirect.'
     Assert-Match $app 'PostMessageW\(window, kUpdateFinishedMessage, 0, 0\)' 'The update message must carry nothing.'
+    Assert-Match $app '(?s)RequestLatestRelease\(const std::optional<update::LocalEndpoint>& endpoint\) \{(?:(?!WinHttp[A-Z]).)*?LoadLibraryExW\(L"winhttp\.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32\)' 'winhttp.dll must be loaded from System32 before the first WinHTTP call.'
     Write-TestPass 'WebView2 origin, package, navigation, permission, download, and link guards'
 
     Assert-Match $main 'CommandLineToArgvW' 'Windows command lines must use the system parser.'
