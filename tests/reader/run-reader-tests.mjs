@@ -2787,7 +2787,7 @@ describe("equations are drawn as MathML (assets/math.js)", () => {
     await withHost({}, async (host) => {
       const { bytes, report } = await makeTwoHeadersDocx();
       const rendered = await host.openDocument({ bytes, report, fileName: "two-headers.docx" });
-      assert.ok(rendered.pages >= 2);
+      assert.ok(rendered.pages >= 3, `${rendered.pages} pages`);
       const result = await host.page.evaluate(() => ({
         headers: Array.from(document.querySelectorAll("#docBody section.docx > header")).map((node) => node.textContent),
         bar: document.getElementById("fidelityBar").hidden ? "" : document.getElementById("fidelityText").textContent

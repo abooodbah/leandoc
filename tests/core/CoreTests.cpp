@@ -1241,9 +1241,9 @@ void TestDisplayedFeatures() {
     // the sanitized part sits in a carrier's mc:Choice, the carriers'
     // numbers are unique, and only the core's own carriers keep one.
     const auto carried = [](const std::string& part) {
-        const int raw = Count(part, "<m:oMath>") + Count(part, "<m:oMath ") + Count(part, "<m:oMathPara>");
-        const int wrapped = Count(part, "<mc:Choice Requires=\"ldmath\"><m:oMath>") +
-                            Count(part, "<mc:Choice Requires=\"ldmath\"><m:oMathPara>");
+        const int raw = Count(part, "<m:oMath>") + Count(part, "<m:oMath ") + Count(part, "<m:oMathPara>") +
+                        Count(part, "<m:oMathPara ");
+        const int wrapped = Count(part, "<mc:Choice Requires=\"ldmath\"><m:oMath");
         return raw == wrapped;
     };
     const auto uniqueNumbers = [](const std::string& part, int expected) {
@@ -1330,7 +1330,7 @@ void TestDisplayedFeatures() {
         const std::string sanitized = main == parts.end() ? std::string() : main->second;
         Expect(result.ok && FeaturesText(result).empty() &&
                    Contains(core::ReportToJson(result), "\"equations\":1,") &&
-                   Contains(sanitized, "<m:oMath xmlns:m=\"http://schemas.openxmlformats.org/officeDocument/2006/math\">"),
+                   Contains(sanitized, mathNamespace.c_str() + 1),
                std::string("an unwrapped carrier keeps the namespace declared on its ") +
                    (place == 0 ? "run" : place == 1 ? "mc:AlternateContent" : "mc:Choice"));
     }

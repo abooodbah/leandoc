@@ -225,7 +225,8 @@ export async function makeHijackedDocx() {
 
 // Two sections, each with a header of its own that holds a carrier the
 // page cannot draw (no equation in it), both numbered 0, as the core numbers
-// each part from 0. Each counts once in the fidelity bar.
+// each part from 0. The first section has two pages, so its header repeats.
+// Each header counts once in the fidelity bar.
 export async function makeTwoHeadersDocx() {
   const broken = `<w:r><w:rPr><w:rStyle w:val="LeanDocEquation0"/></w:rPr><mc:AlternateContent xmlns:mc="${MC}" ` +
     `xmlns:ldmath="urn:leandoc:math"><mc:Choice Requires="ldmath"><w:r><w:t>none</w:t></w:r></mc:Choice>` +
@@ -240,7 +241,8 @@ export async function makeTwoHeadersDocx() {
     '<Override PartName="/word/header2.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/>\n</Types>'), options);
   zip.file("_rels/.rels", ROOT_RELS, options);
   zip.file("word/document.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:document xmlns:w="${W}" xmlns:r="${R}"><w:body><w:p><w:pPr>${section("rId3")}</w:pPr><w:r><w:t>First section.</w:t></w:r></w:p>` +
+<w:document xmlns:w="${W}" xmlns:r="${R}"><w:body><w:p><w:r><w:t>First section.</w:t></w:r><w:r><w:br w:type="page"/></w:r>` +
+    `<w:r><w:t>Its second page.</w:t></w:r></w:p><w:p><w:pPr>${section("rId3")}</w:pPr></w:p>` +
     `<w:p><w:r><w:t>Second section.</w:t></w:r></w:p>${section("rId4")}</w:body></w:document>`, options);
   zip.file("word/_rels/document.xml.rels", DOCUMENT_RELS.replace("</Relationships>",
     '<Relationship Id="rId4" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header2.xml"/>\n</Relationships>'), options);
