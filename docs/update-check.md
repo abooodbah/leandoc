@@ -152,9 +152,11 @@ No test contacts GitHub.
   one request after the first page with only the fixed headers and no
   cookie; none the same day; one a day later; a dismissed version stays
   dismissed; the same or an older version, a draft, a pre-release, bad
-  JSON, 403, 429, an answer over 1 MiB and no server show nothing and leave
-  the document shown; a launch without a document checks after its empty
-  page. CTest runs it as `leandoc-linux-update-check`.
+  JSON, 403, 429, an answer over 1 MiB, a redirect and no server show
+  nothing and leave the document shown; a 64 MiB answer is not read past
+  the first MiB or so; the release page button opens only the address the
+  host built; a smoke test never checks; a launch without a document checks
+  after its empty page. CTest runs it as `leandoc-linux-update-check`.
 - `tests/hosts/Observe-WindowsNetwork.ps1` (Windows CI): every security
   fixture with the setting off, and LeanDoc.exe has no TCP connection or UDP
   endpoint; then the setting on against a fake server on 127.0.0.1, with the
