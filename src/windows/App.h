@@ -147,7 +147,9 @@ private:
     void OpenDefaultApps();
     void OnFirstPageShown();
     void MaybeShowFirstRun();
-    void SaveFirstRun() const;
+    std::wstring FirstRunKey() const;
+    bool ReadFirstRunRecord() const;
+    bool SaveFirstRun() const;
     void SendUpdate();
     void MaybeCheckForUpdate();
     void FinishUpdateCheck(const std::string* body);
@@ -258,9 +260,10 @@ private:
     std::string appUserModelId_;
     bool alreadyDefault_ = false;
     // The first run, recorded once in the user's settings, or in test mode
-    // only in HKCU\Software\LeanDoc-tests\<--first-run-store>.
+    // only in HKCU\Software\LeanDoc-tests\<--first-run-store>. The record
+    // is read after the first page, once a launch.
     std::wstring firstRunStoreKey_;
-    bool firstRunDecided_ = false;
+    bool firstRunHandled_ = false;
 };
 
 }  // namespace leandoc::windows_host

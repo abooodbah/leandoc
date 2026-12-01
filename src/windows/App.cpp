@@ -1883,17 +1883,6 @@ void LeanDocApp::LoadSettings() {
     } else if (updateRules_.values == update::UpdateValues::TestStore) {
         ReadUpdateValues(updateStoreKey_);
     }
-    // The first-run record: the user's own, or in test mode only the store's.
-    const std::wstring firstRunKey = updateRules_.values == update::UpdateValues::UserSettings
-                                         ? std::wstring(kSettingsKey)
-                                         : firstRunStoreKey_;
-    if (!firstRunKey.empty()) {
-        DWORD shown = 0;
-        DWORD shownBytes = sizeof(shown);
-        firstRunDecided_ = RegGetValueW(HKEY_CURRENT_USER, firstRunKey.c_str(), L"FirstRunShown",
-                                        RRF_RT_REG_DWORD, nullptr, &shown, &shownBytes) == ERROR_SUCCESS &&
-                           shown == 1;
-    }
     // The smoke tests stand a choice in with LEANDOC_SMOKE_LANGUAGE; it is
     // never saved (SaveSettings does nothing in smoke mode).
     if (smokeTest_) {
@@ -2083,22 +2072,30 @@ void LeanDocApp::OnFirstPageShown() {
     MaybeCheckForUpdate();
 }
 
+// Once a launch, after its first page.
 void LeanDocApp::MaybeShowFirstRun() {
+    if (firstRunHandled_) {
+        return;
+    }
+    firstRunHandled_ = true;
     first_run::Situation situation;
     situation.smokeTest = smokeTest_;
     situation.testMode = updateRules_.values != update::UpdateValues::UserSettings;
     situation.testStore = !firstRunStoreKey_.empty();
-    situation.decided = firstRunDecided_;
+    // Read again just before deciding: another process may have recorded
+    // the first run since this one started.
+    situation.decided = ReadFirstRunRecord();
     situation.updateCheckAvailable = update::CheckAvailable(installSource_);
+    situation.updateCheckOn = updateEnabled_;
     situation.registered = defaultAppRegistered_;
     situation.alreadyDefault = alreadyDefault_;
     const first_run::Offer offer = first_run::Decide(situation);
     if (!offer.decide) {
         return;
     }
-    firstRunDecided_ = true;
-    SaveFirstRun();
-    if (!offer.show) {
+    // The panel appears only when its record was saved; one that could not
+    // be saved would bring it back on every launch.
+    if (!SaveFirstRun() || !offer.show) {
         return;
     }
     PostJson(std::string("{\"type\":\"firstRun\",\"updateCheck\":") + (offer.updateCheck ? "true" : "false") +
@@ -2106,27 +2103,46 @@ void LeanDocApp::MaybeShowFirstRun() {
     TraceTiming("first-run-shown");
 }
 
-// The record is written alone, in the user's settings or, in test mode,
-// only in the --first-run-store key.
-void LeanDocApp::SaveFirstRun() const {
+// The record lives in the user's settings or, in test mode, only in the
+// --first-run-store key; a smoke test has none.
+std::wstring LeanDocApp::FirstRunKey() const {
     if (smokeTest_) {
-        return;
+        return {};
     }
-    std::wstring keyPath;
     if (updateRules_.values == update::UpdateValues::UserSettings) {
-        keyPath = kSettingsKey;
-    } else if (!firstRunStoreKey_.empty()) {
-        keyPath = firstRunStoreKey_;
-    } else {
-        return;
+        return kSettingsKey;
+    }
+    return firstRunStoreKey_;
+}
+
+bool LeanDocApp::ReadFirstRunRecord() const {
+    const std::wstring keyPath = FirstRunKey();
+    if (keyPath.empty()) {
+        return false;
+    }
+    DWORD shown = 0;
+    DWORD shownBytes = sizeof(shown);
+    return RegGetValueW(HKEY_CURRENT_USER, keyPath.c_str(), L"FirstRunShown", RRF_RT_REG_DWORD, nullptr, &shown,
+                        &shownBytes) == ERROR_SUCCESS &&
+           shown == 1;
+}
+
+// The record is written alone. False when it was not saved.
+bool LeanDocApp::SaveFirstRun() const {
+    const std::wstring keyPath = FirstRunKey();
+    if (keyPath.empty()) {
+        return false;
     }
     HKEY key = nullptr;
     if (RegCreateKeyExW(HKEY_CURRENT_USER, keyPath.c_str(), 0, nullptr, 0, KEY_SET_VALUE, nullptr, &key,
-                        nullptr) == ERROR_SUCCESS) {
-        const DWORD shown = 1;
-        RegSetValueExW(key, L"FirstRunShown", 0, REG_DWORD, reinterpret_cast<const BYTE*>(&shown), sizeof(shown));
-        RegCloseKey(key);
+                        nullptr) != ERROR_SUCCESS) {
+        return false;
     }
+    const DWORD shown = 1;
+    const LSTATUS status =
+        RegSetValueExW(key, L"FirstRunShown", 0, REG_DWORD, reinterpret_cast<const BYTE*>(&shown), sizeof(shown));
+    RegCloseKey(key);
+    return status == ERROR_SUCCESS;
 }
 
 // Reads the saved values again and, when the setting differs from what the

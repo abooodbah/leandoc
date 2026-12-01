@@ -59,7 +59,8 @@ NSString *const LDUpdateDismissedKey = @"LeanDocUpdateDismissed";
     // preferences or, in test mode, only in --first-run-store's suite.
     NSString *_firstRunStoreName;
     NSString *_firstRunDomain;
-    BOOL _firstRunDecided;
+    // The record is read after the first page, once a launch.
+    BOOL _firstRunHandled;
     BOOL _updateEnabled;
     std::int64_t _updateLastCheck;
     NSString *_updateDismissed;
@@ -327,14 +328,10 @@ NSString *const LDUpdateDismissedKey = @"LeanDocUpdateDismissed";
             break;
     }
     [self reloadUpdateValues];
-    _firstRunDomain = _updateRules.values == leandoc::update::UpdateValues::UserSettings
-                          ? NSBundle.mainBundle.bundleIdentifier
-                          : _firstRunStoreName;
-    if (_firstRunDomain != nil) {
-        id shown = CFBridgingRelease(CFPreferencesCopyAppValue(CFSTR("LeanDocFirstRunShown"),
-                                                               (__bridge CFStringRef)_firstRunDomain));
-        _firstRunDecided = [shown isKindOfClass:NSNumber.class] && [shown boolValue];
-    }
+    _firstRunDomain = _smokeTesting ? nil
+                    : _updateRules.values == leandoc::update::UpdateValues::UserSettings
+                        ? NSBundle.mainBundle.bundleIdentifier
+                        : _firstRunStoreName;
 }
 
 // The values are read from the domain's stored preferences only, through
@@ -430,29 +427,55 @@ NSString *const LDUpdateDismissedKey = @"LeanDocUpdateDismissed";
     [self maybeCheckForUpdate];
 }
 
-// macOS has no default app part: there is no simple, safe page to send the
-// user to, and LeanDoc never changes a default itself.
+// Once a launch, after its first page. macOS has no default app part:
+// there is no simple, safe page to send the user to, and LeanDoc never
+// changes a default itself.
 - (void)maybeShowFirstRunIn:(LDDocumentWindowController *)controller {
+    if (_firstRunHandled) {
+        return;
+    }
+    _firstRunHandled = YES;
     leandoc::first_run::Situation situation;
     situation.smokeTest = _smokeTesting;
     situation.testMode = _updateRules.values != leandoc::update::UpdateValues::UserSettings;
     situation.testStore = _firstRunStoreName != nil;
-    situation.decided = _firstRunDecided;
+    // Read again just before deciding: another process may have recorded
+    // the first run since this one started.
+    situation.decided = [self storedFirstRunShown];
     situation.updateCheckAvailable = true;
+    situation.updateCheckOn = _updateEnabled;
     const leandoc::first_run::Offer offer = leandoc::first_run::Decide(situation);
     if (!offer.decide) {
         return;
     }
-    _firstRunDecided = YES;
-    if (_firstRunDomain != nil && !_smokeTesting) {
-        CFPreferencesSetAppValue(CFSTR("LeanDocFirstRunShown"), kCFBooleanTrue, (__bridge CFStringRef)_firstRunDomain);
-        CFPreferencesAppSynchronize((__bridge CFStringRef)_firstRunDomain);
-    }
-    if (!offer.show) {
+    // The panel appears only when its record was saved; one that could not
+    // be saved would bring it back on every launch.
+    if (![self saveFirstRun] || !offer.show) {
         return;
     }
     [controller sendFirstRunWithUpdateCheck:offer.updateCheck defaultApp:offer.defaultApp];
     LDTraceTiming(@"first-run-shown", nil);
+}
+
+// The record lives in the app's preferences or, in test mode, only in
+// --first-run-store's suite; a smoke test has none. Stored values only,
+// through CFPreferences, so a launch argument cannot stand in for it.
+- (BOOL)storedFirstRunShown {
+    if (_firstRunDomain == nil) {
+        return NO;
+    }
+    id shown = CFBridgingRelease(
+        CFPreferencesCopyAppValue(CFSTR("LeanDocFirstRunShown"), (__bridge CFStringRef)_firstRunDomain));
+    return [shown isKindOfClass:NSNumber.class] && [shown boolValue];
+}
+
+// The record is written alone. NO when it was not saved.
+- (BOOL)saveFirstRun {
+    if (_firstRunDomain == nil) {
+        return NO;
+    }
+    CFPreferencesSetAppValue(CFSTR("LeanDocFirstRunShown"), kCFBooleanTrue, (__bridge CFStringRef)_firstRunDomain);
+    return CFPreferencesAppSynchronize((__bridge CFStringRef)_firstRunDomain) && [self storedFirstRunShown];
 }
 
 - (nullable NSString *)pendingUpdateVersion {

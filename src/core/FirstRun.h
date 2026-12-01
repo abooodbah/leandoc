@@ -25,6 +25,8 @@ struct Situation {
     bool decided = false;
     // The update check exists here (not in a Store install).
     bool updateCheckAvailable = false;
+    // The update check is already on, so there is nothing to ask about it.
+    bool updateCheckOn = false;
     // LeanDoc is registered for Word documents (Windows: this copy is the
     // per-user install, or the Store package).
     bool registered = false;
@@ -41,20 +43,23 @@ struct Offer {
     bool defaultApp = false;
 };
 
-// One panel holding both questions: the update check where it exists, and
-// the default app part only for a registered copy that is not already the
-// default. It appears once. A smoke test never shows it; in test mode it
-// appears only with --first-run-store, so it is never in a test hook run,
-// an --exit-after-render run, or a screenshot. When there is nothing to ask
-// (a Store install that is already the default), the first run is still
-// recorded, so the panel cannot appear on some later launch.
+// One panel holding both questions: the update check where it exists and
+// is still off, and the default app part only for a registered copy that is
+// not already the default. It appears once. A smoke test never shows it; in
+// test mode it appears only with --first-run-store, so it is never in a test
+// hook run, an --exit-after-render run, or a screenshot. When there is
+// nothing to ask (a Store install that is already the default, or the update
+// check already on where there is no default app part), the first run is
+// still recorded, so the panel cannot appear on some later launch. A host
+// reads `decided` again just before calling this, and shows the panel only
+// when it saved the record, or the panel would come back on every launch.
 inline Offer Decide(const Situation& situation) {
     Offer offer;
     if (situation.smokeTest || (situation.testMode && !situation.testStore) || situation.decided) {
         return offer;
     }
     offer.decide = true;
-    offer.updateCheck = situation.updateCheckAvailable;
+    offer.updateCheck = situation.updateCheckAvailable && !situation.updateCheckOn;
     offer.defaultApp = situation.registered && !situation.alreadyDefault;
     offer.show = offer.updateCheck || offer.defaultApp;
     return offer;

@@ -373,6 +373,8 @@
     elements.settingsUpdateCheck.checked = updateCheck.enabled;
     if (!updateCheck.enabled) {
       forgetUpdate();
+    } else {
+      dropFirstRunUpdatePart();
     }
   }
 
@@ -442,11 +444,13 @@
     elements.settingsDefaultApp.hidden = !defaultAppAvailable;
   }
 
+  // The update part only asks to turn the check on, so it is left out
+  // while the check is on: unticked there, it would contradict Settings.
   function receiveFirstRun(data) {
     if (firstRunState !== "none") {
       return;
     }
-    var updatePart = data.updateCheck === true && updateCheck.available;
+    var updatePart = data.updateCheck === true && updateCheck.available && !updateCheck.enabled;
     var defaultPart = data.defaultApp === true && defaultAppAvailable;
     if (!updatePart && !defaultPart) {
       return;
@@ -477,11 +481,36 @@
       }
     }
     post({ type: "firstRunAnswer", choice: choice });
+    closeFirstRun();
+  }
+
+  function closeFirstRun() {
     var hadFocus = elements.firstRunPanel.contains(document.activeElement);
     elements.firstRunPanel.hidden = true;
     placeSettingsPanel();
     if (hadFocus) {
       elements.settingsButton.focus({ preventScroll: true });
+    }
+  }
+
+  // The update check was turned on while the panel is open, in Settings or
+  // by another process: the update part has nothing left to ask. A panel
+  // left with nothing to ask closes, with no answer to post.
+  function dropFirstRunUpdatePart() {
+    if (firstRunState !== "showing" || elements.firstRunUpdate.hidden) {
+      return;
+    }
+    if (elements.firstRunDefault.hidden) {
+      firstRunState = "closed";
+      closeFirstRun();
+      return;
+    }
+    var hadFocus = elements.firstRunUpdate.contains(document.activeElement);
+    elements.firstRunUpdate.hidden = true;
+    elements.firstRunUpdateCheck.checked = false;
+    placeSettingsPanel();
+    if (hadFocus) {
+      elements.firstRunDefaultApp.focus({ preventScroll: true });
     }
   }
 
@@ -6251,6 +6280,8 @@
     post({ type: "setUpdateCheck", enabled: updateCheck.enabled });
     if (!updateCheck.enabled) {
       forgetUpdate();
+    } else {
+      dropFirstRunUpdatePart();
     }
   });
   elements.stateOpenButton.addEventListener("click", function () {

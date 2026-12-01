@@ -118,7 +118,9 @@ private:
     // The first-run panel (core/FirstRun.h), once, after the first page.
     void OnFirstPageShown();
     void MaybeShowFirstRun();
-    void SaveFirstRun() const;
+    std::optional<std::filesystem::path> FirstRunPath() const;
+    bool ReadFirstRunRecord() const;
+    bool SaveFirstRun() const;
     void OpenRelease(std::string_view version);
     void DismissUpdate(std::string_view version);
     std::int64_t UpdateClock() const;
@@ -284,9 +286,11 @@ private:
     update::LaunchRules updateRules_;
     std::optional<std::string> updateStore_;
     // The first run: recorded once, in the user's settings or, in test mode,
-    // only in --first-run-store.
+    // only in --first-run-store. Decided is the record read or saved;
+    // handled is this launch's one decision, after its first page.
     std::optional<std::string> firstRunStore_;
     bool firstRunDecided_ = false;
+    bool firstRunHandled_ = false;
     bool updateEnabled_ = false;
     // Bumped each time the user turns the check off; an answer to a request
     // started before is dropped, even if the check is on again.
