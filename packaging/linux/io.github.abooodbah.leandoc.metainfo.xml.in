@@ -39,6 +39,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.5.0" date="2026-12-01">
+      <description>
+        <p>Equations that showed a marker are now drawn. Settings name the running version and hold an optional update check, off unless you turn it on, that asks GitHub at most once a day for the latest release number. A panel asks once whether to turn it on.</p>
+      </description>
+    </release>
     <release version="0.4.1" date="2026-11-28">
       <description>
         <p>Page view breaks pages much closer to where Word breaks them in long, complex documents: tables that run across pages, documents with many styles, sections or columns, contents pages, code, charts and right-to-left text. A document with a drawing whose graphic or picture data is missing now opens without that drawing.</p>

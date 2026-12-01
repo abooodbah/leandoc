@@ -109,6 +109,14 @@ Decisions taken here (the owner can change them):
   `$XDG_CONFIG_HOME/leandoc/settings.ini` group `[Reader]`, macOS
   `NSUserDefaults` (`LeanDocTheme`, `LeanDocPageColor`).
 
+## LeanDoc 0.5.0
+
+- The 0.5.0 version bump: every equation drawn (#63), the version in Settings
+  and the optional update check (#64), and the default app button with the
+  first-run panel (#65); a minor release, since it adds features. Then the
+  release tag, the Store package workflow for the tag, and the post-release
+  pull request.
+
 ## LeanDoc 0.4.1
 
 - The 0.4.1 version bump: the page parity changes of #58 (a patch release,

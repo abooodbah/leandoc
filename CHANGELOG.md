@@ -3,7 +3,7 @@
 All notable LeanDoc changes are recorded here. The project follows semantic
 versioning.
 
-## [Unreleased]
+## [0.5.0] - 2026-12-01
 
 ### Added
 
@@ -19,8 +19,8 @@ versioning.
   update check. [docs/update-check.md](docs/update-check.md) describes it.
 - On Windows, Settings has a button, "Make LeanDoc the default for Word
   documents", in the installed copy and the Store edition. It opens the
-  Default Apps page of Windows Settings at LeanDoc; LeanDoc does not change
-  the default itself.
+  Default Apps page of Windows Settings, at LeanDoc where Windows supports
+  it; LeanDoc does not change the default itself.
 - A first-run panel under the toolbar asks, once, whether to turn on the
   update check (when it is off) and, on Windows for an installed copy that
   is not yet the default for `.docx`, whether to open that Settings page. It
@@ -37,9 +37,10 @@ versioning.
 
 ### Changed
 
-- The privacy sections of the README, the website, SECURITY.md, and the
-  release notes template now describe the optional update check instead of
-  saying that LeanDoc's code makes no network requests.
+- The README, the website, SECURITY.md, and the release notes template now
+  describe the optional update check instead of saying that LeanDoc's code
+  makes no network requests. The privacy policy names it as the one
+  exception.
 - Equations follow Word more closely: letters in italics, function names
   and numbers upright, limits of an integral beside it and of a sum above
   and below it, and an equation paragraph centred unless it says
