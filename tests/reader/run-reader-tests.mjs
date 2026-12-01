@@ -2450,6 +2450,9 @@ describe("page view follows Word's tables and equations", () => {
             });
             return {
               maths: paragraph.querySelectorAll("math").length,
+              // A line cut at a space holds characters, never the space alone.
+              blankLines: Array.from(paragraph.querySelectorAll(".ld-math-lines > math"))
+                .filter((math) => !math.textContent.trim()).length,
               starts: starts.map((start) => points(start.left - box.left)),
               left: points(Math.min(...rects.map((rect) => rect.left)) - box.left),
               right: points(Math.max(...rects.map((rect) => rect.right)) - box.left),
@@ -2482,6 +2485,7 @@ describe("page view follows Word's tables and equations", () => {
         assert.equal(equation.hits, 0, `${name} is drawn over ${equation.hits} lines of the right column`);
         assert.ok(equation.height > equation.size * 2, `${name} is ${equation.height} pt tall at ${equation.size} pt type; Word sets it on three or four lines`);
         assert.ok(equation.nextGap >= -0.5, `what follows ${name} starts ${equation.nextGap} pt below it`);
+        assert.equal(equation.blankLines, 0, `${name} has no line of spaces only`);
         // Word prints a space before "=" and before "Beta", after a comma or
         // a plus sign.
         assert.ok(equation.equalsGap === null || equation.equalsGap > 1.5, `${name}: "=" is ${equation.equalsGap} pt from the name before it`);
