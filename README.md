@@ -233,6 +233,8 @@ this release.
 - Page layout closer to Word's: two-column pages, tables, figures, and text
   boxes that Word floats at the top or foot of a page, tab stops with
   leaders, centred numbered headings, page numbers, and small capitals.
+- Equations (Office Math), drawn as MathML by the system web runtime, in
+  page view and reading view. Find and copy read their characters.
 
 Page view is the default. Reading view reflows the text to the window and is
 one click (or Ctrl+Shift+V) away. Zoom runs from 50 to 300 percent, with fit
@@ -275,9 +277,10 @@ The score is not yet recorded.
 
 ## What it does not do
 
-- Charts, SmartArt, and most text boxes are not displayed. Most equations
-  display; the forms LeanDoc cannot draw show an "[Equation]" marker. The
-  fidelity bar names everything that is not displayed and offers the editor.
+- Charts, SmartArt, and most text boxes are not displayed. An equation that
+  holds a field, a picture, or an element outside Office Math shows an
+  "[Equation]" marker instead. The fidelity bar names everything that is not
+  displayed and offers the editor.
 - `.doc` (Word 97 to 2003) files are not rendered. They get a fallback page.
 - LeanDoc lays out pages itself, starting from the page starts Word saved in
   the file and the document's explicit breaks, so page numbers can differ

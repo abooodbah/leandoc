@@ -39,6 +39,7 @@ const files = [
   ["assets/reader.js", "reader.js"],
   ["assets/fixups.js", "fixups.js"],
   ["assets/fidelity.js", "fidelity.js"],
+  ["assets/math.js", "math.js"],
   ["node_modules/jszip/dist/jszip.min.js", "vendor/jszip.min.js"],
   ["node_modules/docx-preview/dist/docx-preview.min.js", "vendor/docx-preview.min.js"],
   font("ibm-plex-sans", "ibm-plex-sans-latin-400-normal.woff2"),

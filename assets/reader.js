@@ -836,11 +836,17 @@
     elements.docBody.setAttribute("aria-busy", "true");
 
     var expected = current;
+    if (hasEquations(report)) {
+      loadMath();
+    }
     fetchPackage(current.packageUrl).then(function (buffer) {
       if (serial !== renderSerial) {
         return null;
       }
-      packageCache = { tab: expected.tab, generation: expected.generation, buffer: buffer, models: {} };
+      packageCache = {
+        tab: expected.tab, generation: expected.generation, buffer: buffer, models: {},
+        equations: hasEquations(expected.report)
+      };
       return renderPackage(serial, ratio, started, true);
     }).catch(function (error) {
       if (serial === renderSerial) {
@@ -868,6 +874,145 @@
     return new Promise(function (resolve) {
       window.setTimeout(resolve, 0);
     });
+  }
+
+  // Equations are drawn by assets/math.js (window.LeanDocMath), which the
+  // page loads only for a document whose report counts any: a document
+  // without an equation never fetches or runs it.
+  var mathScript = null;
+
+  function hasEquations(report) {
+    return Number(report && report.equations) > 0;
+  }
+
+  function loadMath() {
+    if (window.LeanDocMath) {
+      return Promise.resolve(window.LeanDocMath);
+    }
+    if (!mathScript) {
+      mathScript = new Promise(function (resolve) {
+        var script = document.createElement("script");
+        script.src = "/math.js";
+        script.onload = function () {
+          if (window.LeanDocMath) {
+            document.addEventListener("copy", copyEquations);
+          }
+          resolve(window.LeanDocMath || null);
+        };
+        // Without it each equation keeps its "[Equation]" text.
+        script.onerror = function () {
+          mathScript = null;
+          resolve(null);
+        };
+        document.head.appendChild(script);
+      });
+    }
+    return mathScript;
+  }
+
+  // A selection that holds an equation copies its characters, not the
+  // web view's line per MathML token (LeanDocMath.selectionText).
+  function copyEquations(event) {
+    // Once loaded, the listener stays; it returns at once for a document
+    // without equations.
+    if (!packageCache || !packageCache.equations) {
+      return;
+    }
+    var selection = window.getSelection();
+    if (!selection || !selection.rangeCount || selection.isCollapsed || !event.clipboardData) {
+      return;
+    }
+    var range = selection.getRangeAt(0);
+    var text = window.LeanDocMath.selectionText(range);
+    if (text === null) {
+      return;
+    }
+    var holder = document.createElement("div");
+    holder.appendChild(range.cloneContents());
+    event.clipboardData.setData("text/plain", text);
+    event.clipboardData.setData("text/html", holder.innerHTML);
+    event.preventDefault();
+  }
+
+  // An equation the core handed over but the page could not draw (the
+  // equation code did not load or failed, or the equation was too large)
+  // keeps its "[Equation]" marker: a carrier run docx-preview rendered with
+  // its style, or a placeholder left in place. The fidelity bar counts each
+  // one as not displayed, so the bar stays true. A header's or footer's
+  // copy on every page counts once.
+  // The page keeps a document id as data-ld-anchor (prepareDocumentDom).
+  function countMissedEquations() {
+    var seen = new Set();
+    elements.docBody.querySelectorAll('[data-ld-anchor^="ld-math-"], [data-ld-anchor^="ld-eq-"]')
+      .forEach(function (node) {
+        seen.add(node.getAttribute("data-ld-anchor"));
+      });
+    return seen.size;
+  }
+
+  // Each carrier run the page did not turn into a placeholder (the
+  // equation code did not load, or refused that equation) gets an id of its
+  // part and number. Carrier numbers restart in every part, and a header
+  // repeats on each of its pages, so the bar counts each id once.
+  var CARRIER_STYLE = /^LeanDocEquation(\d+)$/;
+
+  function markUnconvertedCarriers(doc) {
+    (doc && Array.isArray(doc.parts) ? doc.parts : []).forEach(function (part, partIndex) {
+      if (!part) {
+        return;
+      }
+      var stack = [];
+      if (part.body) {
+        stack.push(part.body);
+      }
+      if (part.rootElement) {
+        stack.push(part.rootElement);
+      }
+      (Array.isArray(part.notes) ? part.notes : []).forEach(function (note) {
+        stack.push(note);
+      });
+      while (stack.length) {
+        var element = stack.pop();
+        if (!element || typeof element !== "object") {
+          continue;
+        }
+        var match = element.type === "run" && typeof element.styleName === "string"
+          ? CARRIER_STYLE.exec(element.styleName) : null;
+        if (match && !element.id) {
+          element.id = "ld-eq-" + partIndex + "-" + match[1];
+          continue;
+        }
+        (Array.isArray(element.children) ? element.children : []).forEach(function (child) {
+          stack.push(child);
+        });
+      }
+    });
+  }
+
+  function withMissedEquations(report, missed) {
+    if (!missed) {
+      return report;
+    }
+    var features = (Array.isArray(report.features) ? report.features : []).map(function (feature) {
+      return Object.assign({}, feature);
+    });
+    var equation = features.filter(function (feature) {
+      return feature && feature.code === "equation";
+    })[0];
+    if (equation) {
+      equation.count = (Number(equation.count) || 0) + missed;
+    } else {
+      features.push({ code: "equation", count: missed, notDisplayed: true, singular: "equation", plural: "equations" });
+    }
+    return Object.assign({}, report, { features: features });
+  }
+
+  // Swaps the rendered placeholders for their equations, before the pages
+  // are laid out, so each equation takes its real height.
+  function placeEquations(nodes, trees) {
+    if (trees && trees.length && window.LeanDocMath) {
+      window.LeanDocMath.place(nodes, trees);
+    }
   }
 
   // A view switch renders from the document that view parsed before, while
@@ -927,16 +1072,32 @@
       return Promise.resolve(known);
     }
     var parsed = null;
+    var maths = cache.equations ? loadMath() : Promise.resolve(null);
     return window.docx.parseAsync(cache.buffer, options).then(function (result) {
       parsed = result;
       return yieldToPage();
     }).then(function () {
+      return maths;
+    }).then(function (mathApi) {
       if (serial !== renderSerial) {
         return null;
+      }
+      // Before the model fixes, which drop the parts' XML it reads.
+      var mathTrees = [];
+      if (mathApi) {
+        try {
+          mathTrees = mathApi.prepare(parsed);
+        } catch (_error) {
+          mathTrees = [];
+        }
+      }
+      if (cache.equations) {
+        markUnconvertedCarriers(parsed);
       }
       var prepared = Fixups.prepareModel(parsed);
       var entry = {
         doc: parsed,
+        mathTrees: mathTrees,
         hyphenate: prepared.autoHyphenation,
         tabInterval: prepared.defaultTabStop,
         customMarks: prepared.customMarkNotes || [],
@@ -981,7 +1142,8 @@
           return null;
         }
         return window.docx.renderDocument(model.doc, options).then(function (nodes) {
-          return renderTitleChrome(model.doc, model.titleSections, options).then(function (chrome) {
+          placeEquations(nodes, model.mathTrees);
+          return renderTitleChrome(model.doc, model.titleSections, options, model.mathTrees).then(function (chrome) {
             titleChrome = chrome;
             if (model.saved) {
               releaseModel(model.saved);
@@ -3582,9 +3744,18 @@
     token.parentNode.removeChild(token);
   }
 
+  // A space of its own (<mspace>, from math.js) stays at the end of the
+  // line before a break, so every line starts at its first character.
   function breaksBefore(items, index) {
-    var before = items[index - 1];
     var item = items[index];
+    if (/^mspace$/i.test(item.nodeName)) {
+      return false;
+    }
+    var at = index - 1;
+    while (at > 0 && /^mspace$/i.test(items[at].nodeName)) {
+      at -= 1;
+    }
+    var before = items[at];
     return (MATH_TOKEN.test(before.nodeName) && /,\s*$/.test(before.textContent)) ||
       (MATH_TOKEN.test(item.nodeName) && MATH_OPERATOR.test(item.textContent.trim().charAt(0)));
   }
@@ -4395,7 +4566,7 @@
   // footer (Fixups.markTitleSections); the pages split from it take these
   // instead. Each comes from rendering the section with no text and no
   // title page.
-  function renderTitleChrome(parsed, sections, options) {
+  function renderTitleChrome(parsed, sections, options, mathTrees) {
     return sections.reduce(function (promise, props) {
       return promise.then(function (list) {
         var doc = Object.create(parsed);
@@ -4409,6 +4580,7 @@
           ignoreFonts: true, renderFootnotes: false, renderEndnotes: false, renderComments: false
         });
         return window.docx.renderDocument(doc, chromeOptions).then(function (nodes) {
+          placeEquations(nodes, mathTrees);
           var page = null;
           nodes.forEach(function (node) {
             if (!page && node.querySelector) {
@@ -4990,6 +5162,8 @@
     setControlsEnabled(true);
     updateViewButtons();
     buildOutline(expected.report);
+    expected.fidelityReport = hasEquations(expected.report)
+      ? withMissedEquations(expected.report, countMissedEquations()) : null;
     updateFidelity(firstRender);
     applyZoom(false);
     elements.docBody.setAttribute("aria-busy", "false");
@@ -5197,7 +5371,8 @@
   }
 
   function updateFidelity(firstRender) {
-    var info = current && current.report ? Wording.describeFidelity(current.report, language) : null;
+    var report = current && (current.fidelityReport || current.report);
+    var info = report ? Wording.describeFidelity(report, language) : null;
     if (!info) {
       elements.fidelityBar.hidden = true;
       return;
