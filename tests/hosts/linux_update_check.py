@@ -18,6 +18,11 @@ address on 127.0.0.1 and --update-check-now with an injected clock. Checks
 - turning the check off while its request is in flight drops the answer,
   and turning it off forgets a version found (its release page no longer
   opens);
+- a choice is written alone, never with older copies of the other values,
+  the time is read again before a check, a check whose time cannot be saved
+  is not made, and the user's settings.ini is refused as a test store;
+- the 30 s limit covers the whole request, and turning the check off and on
+  again while it is in flight still drops its answer;
 - the check starts after the first page, a redirect is not followed, the
   time is saved before the request, a smoke test never checks, and the
   host stops reading a 64 MiB answer soon after its first MiB.
@@ -65,6 +70,7 @@ class FakeGitHub:
         self.redirect = ""
         self.stream_bytes = 0
         self.delay = 0.0
+        self.drip = False
         self.sent = 0
         self.aborted = False
         self.requests: list[dict] = []
@@ -83,6 +89,9 @@ class FakeGitHub:
                     return
                 if server.stream_bytes:
                     self.stream(server.stream_bytes)
+                    return
+                if server.drip:
+                    self.drip_slowly()
                     return
                 self.send_response(server.status)
                 self.send_header("Content-Type", "application/json")
@@ -108,6 +117,20 @@ class FakeGitHub:
                 except OSError:
                     server.aborted = True
 
+            def drip_slowly(self):
+                """A body of 1000 bytes, one byte every 2 s, for as long as the client reads."""
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", "1000")
+                self.end_headers()
+                try:
+                    for _ in range(1000):
+                        self.wfile.write(b" ")
+                        self.wfile.flush()
+                        time.sleep(2)
+                except OSError:
+                    pass
+
             def log_message(self, *args):
                 pass
 
@@ -120,6 +143,7 @@ class FakeGitHub:
         self.redirect = ""
         self.stream_bytes = 0
         self.delay = 0.0
+        self.drip = False
         self.body = json.dumps({
             "tag_name": tag, "draft": draft, "prerelease": prerelease,
             "html_url": "https://evil.invalid/release", "body": "Notes",
@@ -404,6 +428,60 @@ def main() -> int:
             server.delay = 0.0
             check(len(server.requests) == before + 1, "and makes no second request in that launch")
 
+            # 6c. Off and on again while the request is in flight: the answer
+            # belongs to a check the user cancelled, so it still shows nothing.
+            server.release("v" + bump(version, 2))
+            server.delay = 4.0
+            with launch(build, config, server.port, START + 24 * DAY, env=late_env) as app:
+                app.wait_render()
+                app.wait_timing("update-check-started", timeout=15)
+                for enabled in ("false", "true"):
+                    app.js("const box = document.getElementById('settingsUpdateCheck');"
+                           f" box.checked = {enabled}; box.dispatchEvent(new Event('change')); return true;")
+                app.wait_timing("update-check-finished", timeout=15)
+                time.sleep(1.5)
+                check(not notice(app)["shown"], "off and on again while in flight: the old answer shows nothing")
+                app.quit()
+            server.delay = 0.0
+
+            # 6d. Another process changes the values while this one runs: a
+            # choice is written alone, never with this process's older copies,
+            # and the time is read again just before a check.
+            server.release("v" + bump(version, 2))
+            shared = Path(folder) / "shared-store.ini"
+            shared.write_text("[Updates]\nCheck=false\nLastCheck=0\nDismissed=\n", encoding="utf-8")
+            before = len(server.requests)
+            with launch(build, config, server.port, START + 26 * DAY, store=shared) as app:
+                app.wait_render()
+                time.sleep(1)
+                # The other process checked a moment ago and dismissed a version.
+                shared.write_text(f"[Updates]\nCheck=false\nLastCheck={START + 26 * DAY - 60}\nDismissed=0.0.7\n",
+                                  encoding="utf-8")
+                app.js("const box = document.getElementById('settingsUpdateCheck'); box.checked = true;"
+                       " box.dispatchEvent(new Event('change')); return true;")
+                time.sleep(2)
+                app.quit()
+            text = store_text(shared)
+            check(len(server.requests) == before, "the time is read again before a check: none, as the other process just checked")
+            check("Check=true" in text, "the choice made here is saved")
+            check(f"LastCheck={START + 26 * DAY - 60}" in text and "Dismissed=0.0.7" in text,
+                  f"and the other process's newer values stay ({text.strip()!r})")
+
+            # 6e. A drip-fed answer: the 30 s limit is for the whole request,
+            # not for each pause.
+            server.release("v" + bump(version, 2))
+            server.drip = True
+            with launch(build, config, server.port, START + 28 * DAY) as app:
+                app.wait_render()
+                started = app.wait_timing("update-check-started", timeout=15)
+                finished = app.wait_timing("update-check-finished", timeout=60)
+                state = notice(app)
+                app.quit()
+            server.drip = False
+            seconds = (finished[0] - started[0]) / 1000
+            check(seconds <= 36, f"a drip-fed answer is given up after 30 s in all ({seconds:.0f} s)")
+            check(not state["shown"], "and shows nothing")
+
             # 7. The release page: only for the version found, built by the host.
             server.release("v" + bump(version, 3))
             browser_env, opened = fake_browser(Path(folder) / "desktop", config)
@@ -441,6 +519,83 @@ def main() -> int:
             check(len(server.requests) == before, f"a smoke test makes no request ({len(server.requests) - before})")
             check(all("cookie" not in request["headers"] for request in server.requests),
                   f"no request carries a cookie ({len(server.requests)} requests)")
+
+            # 8b. A test store must not be the user's own settings file, and a
+            # file that is not a key file is never written over.
+            user_file = config / "leandoc" / "settings.ini"
+            before_user = user_file.read_bytes()
+            refused = subprocess.run([str(build.binary), f"--update-check-store={user_file}", str(SMOKE)],
+                                     env=env, capture_output=True, timeout=30)
+            check(refused.returncode == 2 and user_file.read_bytes() == before_user,
+                  f"the user's settings.ini is refused as a test store ({refused.returncode})")
+            garbage = Path(folder) / "not-a-key-file.ini"
+            garbage.write_bytes(b"\x00\x01 this is not a key file\n")
+            before = len(server.requests)
+            with launch(build, config, server.port, START + 50 * DAY, store=garbage) as app:
+                app.wait_render()
+                app.js("const box = document.getElementById('settingsUpdateCheck'); box.checked = true;"
+                       " box.dispatchEvent(new Event('change')); return true;")
+                time.sleep(2)
+                app.quit()
+            check(garbage.read_bytes() == b"\x00\x01 this is not a key file\n",
+                  "a store file that is not a key file is not written over")
+            check(len(server.requests) == before, "and, as the time could not be saved, no check is made")
+
+            # 8c. A store the host cannot write: the time would not stick, so no
+            # check, however often LeanDoc starts. (Root ignores file modes.)
+            if os.geteuid() == 0:
+                print("SKIP the read-only store case: running as root, which ignores file modes", flush=True)
+            else:
+                locked = Path(folder) / "locked"
+                locked.mkdir()
+                locked_store = locked / "updates.ini"
+                locked_store.write_text("[Updates]\nCheck=true\nLastCheck=0\n", encoding="utf-8")
+                locked_store.chmod(0o444)
+                locked.chmod(0o555)
+                before = len(server.requests)
+                try:
+                    for hour in range(3):
+                        with launch(build, config, server.port, START + 60 * DAY + hour * 3600, store=locked_store) as app:
+                            app.wait_render()
+                            settled(app)
+                            app.quit()
+                finally:
+                    locked.chmod(0o755)
+                check(len(server.requests) == before,
+                      f"a store that cannot be written makes no request ({len(server.requests) - before})")
+
+            # 8d. No test hook, two processes sharing the user's settings: a
+            # running LeanDoc that saves its other settings must not write its
+            # old update values over a choice made in another process.
+            user_config = Path(folder) / "user-config"
+            (user_config / "leandoc").mkdir(parents=True)
+            now = int(time.time())
+            user_ini = user_config / "leandoc" / "settings.ini"
+            user_ini.write_text(f"[Reader]\nTheme=light\n\n[Updates]\nCheck=true\nLastCheck={now}\nDismissed=\n",
+                                encoding="utf-8")
+            plain = dict(os.environ, XDG_CONFIG_HOME=str(user_config), LEANDOC_ASSETS_DIR=str(build.assets),
+                         LEANDOC_TEST_TAG=RUN_TAG, WEBKIT_DISABLE_COMPOSITING_MODE="1", GTK_A11Y="none")
+            running = subprocess.Popen([str(build.binary), "--", str(SMOKE)], env=plain,
+                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            try:
+                time.sleep(6)
+                user_ini.write_text(user_ini.read_text(encoding="utf-8").replace("Check=true", "Check=false"),
+                                    encoding="utf-8")
+                second = ROOT / "tests" / "hosts" / "fixtures" / "second.docx"
+                subprocess.run([str(build.binary), "--", str(second)], env=plain, capture_output=True, timeout=30)
+                deadline = time.monotonic() + 15
+                while "second.docx" not in user_ini.read_text(encoding="utf-8") and time.monotonic() < deadline:
+                    time.sleep(0.2)
+            finally:
+                running.terminate()
+                try:
+                    running.wait(timeout=15)
+                except subprocess.TimeoutExpired:
+                    running.kill()
+            text = user_ini.read_text(encoding="utf-8")
+            check("second.docx" in text, "the running LeanDoc saved its settings (the second file is recent)")
+            check("Check=false" in text and f"LastCheck={now}" in text,
+                  f"and kept the choice made in the other process ({text.strip()!r})")
 
             # 9. None of these launches touched the user's own update values,
             # and saving the other settings kept the [Updates] group.

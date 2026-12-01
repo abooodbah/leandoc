@@ -531,6 +531,17 @@ void TestUpdateCheck() {
               rules(false, false, false, true).values != UpdateValues::UserSettings,
           "the update check's own hooks are test mode too");
 
+    // Every argument that names a test hook puts a launch in test mode, even
+    // with a value the host cannot read.
+    for (const char* hook : {"--smoke-test", "--trace-timing", "--trace-timing=1", "--exit-after-render",
+                             "--exit-after-render=3s", "--exit-after-render=500", "--test-script",
+                             "--update-check-url=x", "--update-check-store=a b", "--update-check-whatever"}) {
+        Check(up::IsTestHookArgument(hook), "a test hook argument, read or not, is test mode");
+    }
+    for (const char* other : {"--", "-psn_0_42", "report.docx", "--smoke", "--other", "-NSDocumentRevisionsDebugMode"}) {
+        Check(!up::IsTestHookArgument(other), "other arguments are not test hooks");
+    }
+
     // --update-check-store: a name on Windows and macOS, an absolute path on Linux.
     using up::TestStoreKind;
     Check(up::ParseTestStoreFlag("--update-check-store=s02.run_1-A", TestStoreKind::Name) ==
@@ -576,7 +587,21 @@ void TestUpdateCheck() {
     install.packaged = false;
     install.executable = "C:\\Users\\Ana\\AppData\\Local\\Microsoft\\WinGet\\Packages\\"
                          "abooodbah.LeanDoc_Microsoft.Winget.Source_8wekyb3d8bbwe\\LeanDoc\\LeanDoc.exe";
-    Check(up::ClassifyWindowsInstall(install) == InstallSource::Winget, "winget's package folder");
+    Check(up::ClassifyWindowsInstall(install) == InstallSource::Unknown,
+          "winget's folder is told only from %LOCALAPPDATA% or %ProgramFiles%");
+    install.localAppData = "C:\\Users\\Ana\\AppData\\Local";
+    Check(up::ClassifyWindowsInstall(install) == InstallSource::Winget, "winget's per-user package folder");
+    install.executable = "C:\\Program Files\\WinGet\\Packages\\abooodbah.LeanDoc_Microsoft.Winget.Source_8wekyb3d8bbwe\\LeanDoc.exe";
+    Check(up::ClassifyWindowsInstall(install) == InstallSource::Unknown, "the machine folder needs %ProgramFiles%");
+    install.programFiles = "C:\\Program Files\\";
+    Check(up::ClassifyWindowsInstall(install) == InstallSource::Winget, "winget's machine-wide package folder");
+    install.executable = "D:\\stuff\\WinGet\\Packages\\abooodbah.LeanDoc_mine\\LeanDoc.exe";
+    Check(up::ClassifyWindowsInstall(install) == InstallSource::Unknown,
+          "a hand-unzipped copy in a folder that looks like winget's is not winget");
+    install.executable = "C:\\Users\\Ana\\AppData\\Local\\Microsoft\\WinGet\\Packages\\"
+                         "abooodbah.LeanDocExtra_x\\LeanDoc.exe";
+    Check(up::ClassifyWindowsInstall(install) == InstallSource::Unknown, "another package's folder is not ours");
+    install = {};
     Check(std::string(up::UpgradeCommand(InstallSource::Winget)) == "winget upgrade abooodbah.LeanDoc",
           "winget's command");
     install.executable = "C:/ProgramData/chocolatey/lib/leandoc/tools/LeanDoc/LeanDoc.exe";
@@ -597,8 +622,10 @@ void TestUpdateCheck() {
     install.executable = "D:\\Tools\\scoop\\apps\\leandoc\\current\\LeanDoc.exe";
     Check(up::ClassifyWindowsInstall(install) == InstallSource::Unknown, "another Scoop root is not ours");
     install.scoopGlobalRoot = "D:\\Tools\\scoop";
-    Check(up::ClassifyWindowsInstall(install) == InstallSource::Scoop, "Scoop's global root");
+    Check(up::ClassifyWindowsInstall(install) == InstallSource::ScoopGlobal, "Scoop's global root");
     Check(std::string(up::UpgradeCommand(InstallSource::Scoop)) == "scoop update leandoc", "Scoop's command");
+    Check(std::string(up::UpgradeCommand(InstallSource::ScoopGlobal)) == "scoop update leandoc --global",
+          "a global Scoop install updates with --global");
     Check(std::string(up::UpgradeCommand(InstallSource::Unknown)).empty(), "no command when unsure");
     Check(up::UpdateMessageJson({0, 10, 0}, InstallSource::Unknown) ==
               "{\"type\":\"update\",\"version\":\"0.10.0\"}",

@@ -192,6 +192,11 @@ function Start-LeanDocProcess {
         # Options before the documents, such as a test hook; no spaces or quotes.
         [string[]]$Arguments = @()
     )
+    # Every test launch keeps the update values in a test store, never the
+    # user's own, and so never checks for updates (docs/update-check.md).
+    if (-not @($Arguments | Where-Object { $_ -like '--update-check-store=*' }).Count) {
+        $Arguments = @('--update-check-store=leandoc-tests-off') + @($Arguments)
+    }
     $resolvedExe = [System.IO.Path]::GetFullPath($ExePath)
     Assert-True (Test-Path -LiteralPath $resolvedExe -PathType Leaf) "LeanDoc executable is missing: $resolvedExe"
     foreach ($document in $DocumentPaths) {

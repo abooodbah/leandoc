@@ -901,7 +901,8 @@ describe("version and update check in the reader", () => {
         return { name: input.closest("label").textContent.trim(), note: document.getElementById(input.getAttribute("aria-describedby")).textContent };
       });
       assert.equal(label.name, "Check for a new version once a day");
-      assert.match(label.note, /sends nothing else/);
+      assert.equal(label.note, "LeanDoc asks GitHub (api.github.com) for the number of its latest release. "
+        + "GitHub sees your IP address. Off unless you turn it on.", "the note names what GitHub sees");
       const on = host.waitFor((message) => message.type === "setUpdateCheck");
       await host.page.check("#settingsUpdateCheck");
       assert.deepEqual(await on, { type: "setUpdateCheck", enabled: true });
@@ -958,6 +959,9 @@ describe("version and update check in the reader", () => {
       await host.page.waitForSelector("#updateBar:not([hidden])");
       assert.equal(await host.page.isHidden("#updateOpen"), true, "no button");
       assert.equal(await host.page.textContent("#updateCommandText"), "winget upgrade abooodbah.LeanDoc");
+      assert.equal(await host.page.textContent("#updateCommandNote"),
+        "新しいバージョンがパッケージ マネージャーに届くまで数日かかることがあります。",
+        "the line stays true while the package manager lags behind GitHub");
       assert.equal(await host.page.textContent("#updateText"), "バージョン 0.10.0 が公開されています。");
       const names = await host.page.evaluate(() => ({
         bar: document.getElementById("updateBar").getAttribute("aria-label"),

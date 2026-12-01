@@ -82,74 +82,9 @@ function Test-WinHttpLoaded([System.Diagnostics.Process]$Process) {
     }
 }
 
-$rows = @()
-$problems = @()
-foreach ($fixture in $fixtures) {
-    [void](Wait-WebView2Idle -TimeoutSeconds 30)
-    $process = Start-LeanDocProcess -ExePath $ExePath -DocumentPaths @($fixture.FullName) -Arguments @("--update-check-store=$offStore")
-    $seen = @{}
-    $samples = 0
-    $largestGap = 0
-    $lastStart = $null
-    $processNames = @{}
-    try {
-        $deadline = [DateTime]::UtcNow.AddMilliseconds($WatchMilliseconds)
-        while ([DateTime]::UtcNow -lt $deadline) {
-            $now = [DateTime]::UtcNow
-            if ($null -ne $lastStart) {
-                $largestGap = [Math]::Max($largestGap, [int]($now - $lastStart).TotalMilliseconds)
-            }
-            $lastStart = $now
-            $ids = @(Get-LeanDocProcessTreeIds -RootProcessId $process.Id)
-            foreach ($id in $ids) {
-                if (-not $processNames.ContainsKey($id)) {
-                    $live = Get-Process -Id $id -ErrorAction SilentlyContinue
-                    if ($null -ne $live) { $processNames[$id] = $live.ProcessName }
-                }
-            }
-            $tcp = @(Get-NetTCPConnection -ErrorAction SilentlyContinue | Where-Object { $ids -contains [int]$_.OwningProcess })
-            $udp = @(Get-NetUDPEndpoint -ErrorAction SilentlyContinue | Where-Object { $ids -contains [int]$_.OwningProcess })
-            foreach ($entry in $tcp) {
-                $key = 'TCP {0} {1}:{2} -> {3}:{4} {5}' -f $entry.OwningProcess, $entry.LocalAddress, $entry.LocalPort,
-                    $entry.RemoteAddress, $entry.RemotePort, $entry.State
-                $seen[$key] = [pscustomobject]@{ Protocol = 'TCP'; ProcessId = [int]$entry.OwningProcess
-                    Remote = [string]$entry.RemoteAddress; Detail = $key }
-            }
-            foreach ($entry in $udp) {
-                $key = 'UDP {0} {1}:{2}' -f $entry.OwningProcess, $entry.LocalAddress, $entry.LocalPort
-                $seen[$key] = [pscustomobject]@{ Protocol = 'UDP'; ProcessId = [int]$entry.OwningProcess
-                    Remote = ''; Detail = $key }
-            }
-            $samples += 1
-            Start-Sleep -Milliseconds $SampleIntervalMilliseconds
-        }
-        if (Test-WinHttpLoaded $process) {
-            $problems += ('{0}: winhttp.dll is loaded with the update check off' -f $fixture.Name)
-        }
-    } finally {
-        Stop-LeanDocTestProcessTree -RootProcess $process
-    }
-    $own = @($seen.Values | Where-Object { $_.ProcessId -eq $process.Id })
-    $remote = @($seen.Values | Where-Object { $_.Protocol -eq 'TCP' -and -not (Test-Loopback $_.Remote) })
-    $attributed = @($seen.Values | ForEach-Object {
-        $name = if ($processNames.ContainsKey($_.ProcessId)) { $processNames[$_.ProcessId] } else { 'exited' }
-        '{0} ({1})' -f $_.Detail, $name
-    })
-    if ($own.Count -gt 0) { $problems += ('{0}: LeanDoc.exe itself had {1}' -f $fixture.Name, (($own | ForEach-Object Detail) -join '; ')) }
-    if ($remote.Count -gt 0) { $problems += ('{0}: a remote connection {1}' -f $fixture.Name, (($remote | ForEach-Object Detail) -join '; ')) }
-    $rows += [pscustomobject]@{
-        fixture = $fixture.Name
-        samples = $samples
-        largestGapMs = $largestGap
-        processes = $processNames.Count
-        endpoints = $attributed
-    }
-    Write-Host ('{0}: {1} samples, largest gap {2} ms, {3} processes, {4} endpoints' -f $fixture.Name, $samples,
-        $largestGap, $processNames.Count, $attributed.Count)
-}
-
-# The update check turned on, against a fake GitHub on 127.0.0.1 that
-# records every request and answers with a newer release.
+# A fake GitHub on 127.0.0.1 that records every request and answers with a
+# newer release. The fixtures run with its address and the check off, and
+# must not reach it; then the check is turned on against it.
 # The server polls for a connection, so it stops as soon as the stop file
 # appears instead of blocking Stop-Job in AcceptTcpClient.
 $serverScript = {
@@ -192,11 +127,84 @@ Remove-Item -LiteralPath $requestLog, $portFile, $stopFile -Force -ErrorAction S
 $start = 1764547200
 $server = Start-Job -ScriptBlock $serverScript -ArgumentList $requestLog, $portFile, $stopFile
 $updateRows = @()
+$problems = @()
 try {
     $portDeadline = [DateTime]::UtcNow.AddSeconds(30)
     while (-not (Test-Path -LiteralPath $portFile) -and [DateTime]::UtcNow -lt $portDeadline) { Start-Sleep -Milliseconds 100 }
     if (-not (Test-Path -LiteralPath $portFile)) { throw 'The fake update server did not start.' }
     $port = [int](Get-Content -LiteralPath $portFile -Raw).Trim()
+
+    # The fixtures, with the check off: an empty test store, and the fake
+    # server given as the address, so a check made in error would reach it.
+    $rows = @()
+    foreach ($fixture in $fixtures) {
+        [void](Wait-WebView2Idle -TimeoutSeconds 30)
+        $process = Start-LeanDocProcess -ExePath $ExePath -DocumentPaths @($fixture.FullName) -Arguments @("--update-check-store=$offStore", "--update-check-url=http://127.0.0.1:$port/latest")
+        $seen = @{}
+        $samples = 0
+        $largestGap = 0
+        $lastStart = $null
+        $processNames = @{}
+        try {
+            $deadline = [DateTime]::UtcNow.AddMilliseconds($WatchMilliseconds)
+            while ([DateTime]::UtcNow -lt $deadline) {
+                $now = [DateTime]::UtcNow
+                if ($null -ne $lastStart) {
+                    $largestGap = [Math]::Max($largestGap, [int]($now - $lastStart).TotalMilliseconds)
+                }
+                $lastStart = $now
+                $ids = @(Get-LeanDocProcessTreeIds -RootProcessId $process.Id)
+                foreach ($id in $ids) {
+                    if (-not $processNames.ContainsKey($id)) {
+                        $live = Get-Process -Id $id -ErrorAction SilentlyContinue
+                        if ($null -ne $live) { $processNames[$id] = $live.ProcessName }
+                    }
+                }
+                $tcp = @(Get-NetTCPConnection -ErrorAction SilentlyContinue | Where-Object { $ids -contains [int]$_.OwningProcess })
+                $udp = @(Get-NetUDPEndpoint -ErrorAction SilentlyContinue | Where-Object { $ids -contains [int]$_.OwningProcess })
+                foreach ($entry in $tcp) {
+                    $key = 'TCP {0} {1}:{2} -> {3}:{4} {5}' -f $entry.OwningProcess, $entry.LocalAddress, $entry.LocalPort,
+                        $entry.RemoteAddress, $entry.RemotePort, $entry.State
+                    $seen[$key] = [pscustomobject]@{ Protocol = 'TCP'; ProcessId = [int]$entry.OwningProcess
+                        Remote = [string]$entry.RemoteAddress; Detail = $key }
+                }
+                foreach ($entry in $udp) {
+                    $key = 'UDP {0} {1}:{2}' -f $entry.OwningProcess, $entry.LocalAddress, $entry.LocalPort
+                    $seen[$key] = [pscustomobject]@{ Protocol = 'UDP'; ProcessId = [int]$entry.OwningProcess
+                        Remote = ''; Detail = $key }
+                }
+                $samples += 1
+                Start-Sleep -Milliseconds $SampleIntervalMilliseconds
+            }
+            if (Test-WinHttpLoaded $process) {
+                $problems += ('{0}: winhttp.dll is loaded with the update check off' -f $fixture.Name)
+            }
+        } finally {
+            Stop-LeanDocTestProcessTree -RootProcess $process
+        }
+        $own = @($seen.Values | Where-Object { $_.ProcessId -eq $process.Id })
+        $remote = @($seen.Values | Where-Object { $_.Protocol -eq 'TCP' -and -not (Test-Loopback $_.Remote) })
+        $attributed = @($seen.Values | ForEach-Object {
+            $name = if ($processNames.ContainsKey($_.ProcessId)) { $processNames[$_.ProcessId] } else { 'exited' }
+            '{0} ({1})' -f $_.Detail, $name
+        })
+        if ($own.Count -gt 0) { $problems += ('{0}: LeanDoc.exe itself had {1}' -f $fixture.Name, (($own | ForEach-Object Detail) -join '; ')) }
+        if ($remote.Count -gt 0) { $problems += ('{0}: a remote connection {1}' -f $fixture.Name, (($remote | ForEach-Object Detail) -join '; ')) }
+        $rows += [pscustomobject]@{
+            fixture = $fixture.Name
+            samples = $samples
+            largestGapMs = $largestGap
+            processes = $processNames.Count
+            endpoints = $attributed
+        }
+        Write-Host ('{0}: {1} samples, largest gap {2} ms, {3} processes, {4} endpoints' -f $fixture.Name, $samples,
+            $largestGap, $processNames.Count, $attributed.Count)
+    }
+    $offRequests = @(if (Test-Path -LiteralPath $requestLog) { Get-Content -LiteralPath $requestLog | Where-Object { $_.Trim() } })
+    if ($offRequests.Count -gt 0) {
+        $problems += ('update check off: the fake server received {0} request(s)' -f $offRequests.Count)
+    }
+
     New-Item -Path $onStoreKey -Force | Out-Null
     Set-ItemProperty -LiteralPath $onStoreKey -Name 'UpdateCheck' -Type DWord -Value 1
     $smoke = Join-Path $testsRoot 'hosts\fixtures\smoke.docx'
@@ -246,9 +254,19 @@ try {
         }
     }
     $logged = @(if (Test-Path -LiteralPath $requestLog) { Get-Content -LiteralPath $requestLog | Where-Object { $_.Trim() } })
+    # The whole header set: the fixed User-Agent and Accept, and only the
+    # transport headers WinHTTP adds.
+    $allowedHeaders = @('host', 'user-agent', 'accept', 'connection')
     foreach ($request in $logged) {
-        if ($request -notmatch '^GET /latest HTTP/1\.1 ' -or $request -notmatch '(?i)\| User-Agent: LeanDoc-update-check( \||$)' -or
-            $request -match '(?i)\| Cookie:') {
+        $parts = @($request -split ' \| ')
+        $headers = [ordered]@{}
+        foreach ($part in @($parts | Select-Object -Skip 1)) {
+            $colon = $part.IndexOf(':')
+            if ($colon -gt 0) { $headers[$part.Substring(0, $colon).Trim().ToLowerInvariant()] = $part.Substring($colon + 1).Trim() }
+        }
+        $extra = @($headers.Keys | Where-Object { $allowedHeaders -notcontains $_ })
+        if ($parts[0] -notmatch '^GET /latest HTTP/1\.1$' -or $headers['user-agent'] -ne 'LeanDoc-update-check' -or
+            $headers['accept'] -ne 'application/vnd.github+json' -or $extra.Count -gt 0) {
             $problems += ('update check: unexpected request {0}' -f $request)
         }
     }
@@ -297,6 +315,11 @@ $lines += ''
 $lines += '| Update check (fake server, clock injected) | Requests so far | Expected | winhttp.dll loaded |'
 $lines += '| --- | ---: | ---: | --- |'
 foreach ($row in $updateRows) { $lines += ('| {0} | {1} | {2} | {3} |' -f $row.launch, $row.requests, $row.expected, $row.winhttp) }
+$lines += ''
+$lines += 'Requests the fake server received:'
+foreach ($request in @(if (Test-Path -LiteralPath $requestLog) { Get-Content -LiteralPath $requestLog | Where-Object { $_.Trim() } })) {
+    $lines += ('- `{0}`' -f $request.Trim())
+}
 $lines += ''
 $lines += $(if ($problems.Count) { 'Problems: ' + ($problems -join ' / ') } else { 'S-02 passed: with the update check off LeanDoc.exe had no TCP connection or UDP endpoint, and no process reached a remote address; turned on, it made one request a day to the fake server and none elsewhere.' })
 Set-Content -LiteralPath (Join-Path $out 'network-windows.md') -Value ($lines -join "`n") -Encoding utf8
