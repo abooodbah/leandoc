@@ -5,7 +5,7 @@
 [execution plan](EXECUTION_PLAN.md)) and published from `main`; the Linux
 session, GitHub Actions runners for Windows, macOS, and Linux, and the reader
 in headless Chromium<br>
-**Current public release:** LeanDoc 0.4.1
+**Current public release:** LeanDoc 0.5.0
 
 This page records the result of every ID in the [test plan](TEST_PLAN.md),
 with the evidence rules of [ACCEPTANCE.md](ACCEPTANCE.md). The defects found
@@ -13,6 +13,44 @@ and how each was fixed are in the [test report](TEST_REPORT.md). Every
 figure below is a test-gate figure from a cloud session or a CI runner. None
 of them is a product claim: published figures come only from the owner's
 laptop run of `tests/owner/`.
+
+## v0.5.0 publication
+
+LeanDoc 0.5.0, a minor release, is published on
+[GitHub Releases](https://github.com/abooodbah/leandoc/releases/tag/v0.5.0).
+It draws the equations that showed a marker (#63), shows the version in
+Settings with an optional daily update check that is off by default (#64),
+and adds a default app button and a first-run panel (#65). The annotated tag
+`v0.5.0` is on `a97ef2b8ffe1c5d7036e009e0667994021594778`, the merge commit
+of #66, created by "Tag a release"
+([run 46765236684](https://github.com/abooodbah/leandoc/actions/runs/46765236684)).
+Tag build
+[run 46765262347](https://github.com/abooodbah/leandoc/actions/runs/46765262347)
+published the release.
+`gh attestation verify <file> --repo abooodbah/leandoc` succeeded for the
+three assets below. The Store package workflow
+([run 46768017816](https://github.com/abooodbah/leandoc/actions/runs/46768017816))
+built `LeanDoc-v0.5.0-x64.msix` (1,159,095 bytes, SHA-256
+`e5b0400569a2147e2bd3538292a117a44b61cb30c2f0c1fe6de0952b56d854b3`), version
+0.5.0.0, Identity Name `LeanAppsStudio.LeanDoc`, display name `LeanDoc Word
+Viewer`, with no placeholder identity values. Its only capability is
+`runFullTrust`, and it declares `en-us` as its only language.
+
+| Asset | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `LeanDoc-v0.5.0-windows-x64.zip` | 1,084,903 | `79e9161c75bf4d08d364bd5ab7bd4058887f1100f5c0a8b6996768bb8143a72e` |
+| `LeanDoc-v0.5.0-linux-x86_64.deb` | 722,876 | `a8868ad292cbbc5658e19f6278e0a6aceb8dc1404554cf7e0ef8a859e49fdac5` |
+| `LeanDoc-v0.5.0-macos-universal-preview.zip` | 945,063 | `9039ad9bf61bac6af3292331e698719d6fe487ef40018b8d5f2891699854c174` |
+
+The downloaded files matched their sidecars; the Windows ZIP's `LeanDoc.exe`
+is 655,360 bytes (594,944 in 0.4.1).
+
+| Check | Result |
+| --- | --- |
+| Pull requests in 0.5.0 | #63 (equations), #64 (version and update check), #65 (default app button and first-run panel), #66 (version bump) |
+| Linux performance and memory | `perf-memory (Linux)` passed on #64, #65 and #66 (runs 46745648932, 46760685224 and 46760733335) |
+| Install | The published ZIP's installer put 0.5.0 over 0.4.1 for the current user on the maintainer's laptop; the installed `LeanDoc.exe` is the published file |
+| Distribution | Scoop and Homebrew moved to 0.5.0, winget pull request microsoft/winget-pkgs#494518 opened, Chocolatey 0.5.0 pushed (in moderation), all on 2026-12-01. The Store update was prepared the same day. |
 
 ## v0.4.1 publication
 
