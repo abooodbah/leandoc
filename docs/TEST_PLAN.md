@@ -132,6 +132,7 @@ and `tests/owner/Compare-WithWord.ps1` produces the only published figures.
 | L-02 | Windows ZIP on the runner: extract, smoke, `install.ps1`, Open With entries present, `uninstall.ps1` | registry and files restored |
 | L-03 | macOS ZIP: unzip, signature check, both architectures, smoke | passes |
 | L-04 | winget manifests | `winget validate` passes where available |
+| L-05 | AppImage in clean `ubuntu:24.04`, `fedora:45`, and `archlinux` containers in CI (`tests/hosts/Test-AppImageLifecycle.sh`): run it before GTK 4 and WebKitGTK 6.0 are installed and with a stand-in `getconf` that reports glibc 2.31, install them, smoke a relative path through a FUSE mount and with `APPIMAGE_EXTRACT_AND_RUN=1`, smoke beside a different `/usr/share/leandoc/assets`, time the first page | exit 127 with a message naming the missing library and the install command, or the glibc floor; smoke passes; no mount or process left |
 
 ## 7. Exit criteria
 

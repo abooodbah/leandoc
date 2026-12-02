@@ -10,6 +10,7 @@ paragraph. Keep the "Signing and privacy" section as it is below.
 | --- | --- |
 | Windows 10 and 11, x64 | **LeanDoc-vX.Y.Z-windows-x64.zip** |
 | Ubuntu 24.04 and compatible, x86-64 | **LeanDoc-vX.Y.Z-linux-x86_64.deb** |
+| Other x86-64 Linux with GTK 4, WebKitGTK 6.0 and glibc 2.38 or newer | **LeanDoc-vX.Y.Z-linux-x86_64.AppImage** |
 | macOS 12 or later, Intel and Apple silicon | **LeanDoc-vX.Y.Z-macos-universal-preview.zip** |
 
 Every artifact has an adjacent **.sha256** sidecar. The macOS preview also has

@@ -37,10 +37,21 @@ const artifacts = [
   `LeanDoc-${tag}-windows-x64.zip.sha256`,
   `LeanDoc-${tag}-linux-x86_64.deb`,
   `LeanDoc-${tag}-linux-x86_64.deb.sha256`,
+  `LeanDoc-${tag}-linux-x86_64.AppImage`,
+  `LeanDoc-${tag}-linux-x86_64.AppImage.sha256`,
   `LeanDoc-${tag}-macos-universal-preview.zip`,
   `LeanDoc-${tag}-macos-universal-preview.zip.sha256`,
   `LeanDoc-${tag}-macos-universal-preview.zip.metadata.json`
 ];
+// 0.5.0 was released before the AppImage existed, so its release notes,
+// README and site links cannot name one. The workflow checks below apply to
+// every version; the documentation checks require the AppImage from the
+// first version after 0.5.0.
+const versionNumbers = version.split(".").map(Number);
+const shipsAppImage = versionNumbers[0] > 0 || versionNumbers[1] > 5 ||
+  (versionNumbers[1] === 5 && versionNumbers[2] > 0);
+const documentedArtifacts = shipsAppImage ? artifacts :
+  artifacts.filter((name) => !name.includes("-linux-x86_64.AppImage"));
 const extensions = ["docx", "dotx", "docm", "dotm", "doc", "rtf", "odt"];
 
 // --- Version pins -----------------------------------------------------------
@@ -77,7 +88,7 @@ const notesPath = `docs/releases/${tag}.md`;
 check(exists(notesPath), `release notes are missing: ${notesPath}`);
 if (exists(notesPath)) {
   const releaseNotes = read(notesPath);
-  for (const artifact of artifacts.filter((name) => !name.endsWith(".sha256") &&
+  for (const artifact of documentedArtifacts.filter((name) => !name.endsWith(".sha256") &&
     !name.endsWith(".metadata.json"))) {
     check(releaseNotes.includes(artifact), `${notesPath} must name ${artifact}`);
   }
@@ -161,11 +172,19 @@ for (const required of [
   "uses: actions/attest-build-provenance@",
   "release-assets/*.zip",
   "release-assets/*.deb",
+  "release-assets/*.AppImage",
 ]) {
   check(releaseJob.includes(required), `build.yml release job must include: ${required}`);
 }
 check(releaseJob.indexOf("actions/attest-build-provenance@") < releaseJob.indexOf("gh release create"),
   "build.yml must attest the packages before it publishes the release");
+
+// The Linux job uploads the AppImage with the .deb, so the release job's
+// download pattern finds it; the release job alone runs only on a tag.
+const linuxUpload = workflow.match(/name: LeanDoc-v\$\{\{ steps\.package\.outputs\.version \}\}-linux-x86_64\s+path: \|\s+([\s\S]*?)\n\s+if-no-files-found: error/);
+check(linuxUpload && linuxUpload[1].split(/\s+/).filter(Boolean).join(" ") ===
+  "release/*.deb release/*.deb.sha256 release/*.AppImage release/*.AppImage.sha256",
+  "build.yml must upload the .deb and the AppImage, each with its .sha256, as the Linux artifact");
 
 const documented = [];
 for (const file of ["README.md", notesPath, "installer/README.md", "site/index.html"]) {
@@ -179,14 +198,14 @@ for (const file of ["README.md", notesPath, "installer/README.md", "site/index.h
 for (const [file, name] of documented) {
   const normalized = name.replace(/v(?:\d+\.\d+\.\d+|X|\$\{[^}]+\})/, tag);
   check(artifacts.includes(normalized) || artifacts.some((artifact) => artifact.startsWith(`${normalized}.`)) ||
-    artifacts.some((artifact) => artifact.replace(/\.(zip|deb)$/, "") === normalized),
+    artifacts.some((artifact) => artifact.replace(/\.(zip|deb|AppImage)$/, "") === normalized),
     `${file} names ${name}, which the workflow does not create`);
 }
 
 // --- README and site version pins --------------------------------------------------
 
 const downloadBase = `https://github.com/abooodbah/leandoc/releases/download/${tag}/`;
-const downloadable = artifacts.filter((name) => /\.(zip|deb)$/.test(name));
+const downloadable = documentedArtifacts.filter((name) => /\.(zip|deb|AppImage)$/.test(name));
 const readme = read("README.md");
 for (const artifact of downloadable) {
   check(readme.includes(`${downloadBase}${artifact}`), `README.md must link ${downloadBase}${artifact}`);
@@ -364,7 +383,7 @@ function trackedFiles() {
   }
 }
 
-const binary = /\.(png|ico|icns|docx|dotx|docm|dotm|doc|odt|woff2?|ttf|zip|deb|pdf|jpg|jpeg|gif)$/i;
+const binary = /\.(png|ico|icns|docx|dotx|docm|dotm|doc|odt|woff2?|ttf|zip|deb|AppImage|pdf|jpg|jpeg|gif)$/i;
 // The spec and the handoff define the rules, and these checks enforce them, so
 // they quote the banned phrases.
 const ruleSources = new Set([
