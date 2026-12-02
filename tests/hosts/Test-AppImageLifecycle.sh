@@ -4,6 +4,8 @@
 #   1. runs the AppImage before GTK 4 and WebKitGTK 6.0 are installed and
 #      checks the message that names the missing libraries and the packages,
 #      on standard error and through a desktop dialog tool;
+#      then, with a stand-in getconf that reports glibc 2.31, checks the
+#      message that names the glibc floor;
 #   2. installs the distribution's GTK 4 and WebKitGTK 6.0 packages;
 #   3. runs --smoke-test on a fixture given by a relative path, once through
 #      a FUSE mount and once with APPIMAGE_EXTRACT_AND_RUN=1, and checks that
@@ -89,6 +91,19 @@ grep -q 'libwebkitgtk-6.0.so.4' /tmp/missing.err || fail "The message does not n
 grep -qF "$install_hint" /tmp/missing.err || fail "The message does not give: $install_hint"
 [[ -f "$fake_bin/zenity.args" ]] || fail "No desktop dialog was shown for a launch with a display."
 grep -q 'libwebkitgtk-6.0.so.4' "$fake_bin/zenity.args" || fail "The dialog does not name the missing library."
+rm -rf "$fake_bin"
+
+echo "== 1b. a C library older than the one LeanDoc was built against"
+# Every image here has glibc 2.39 or newer, so a stand-in getconf reports 2.31.
+fake_bin=$(mktemp -d)
+printf '#!/bin/sh\necho "glibc 2.31"\n' >"$fake_bin/getconf"
+chmod 0755 "$fake_bin/getconf"
+status=0
+PATH="$fake_bin:$PATH" "$appimage" --smoke-test smoke.docx >/dev/null 2>/tmp/glibc.err || status=$?
+cat /tmp/glibc.err
+[[ $status -eq 127 ]] || fail "Expected exit 127 with glibc 2.31, got $status."
+grep -qE 'needs the GNU C library [0-9]+\.[0-9]+ or newer; this system has 2\.31\.' /tmp/glibc.err ||
+  fail "The message does not name the glibc floor and the system's glibc."
 rm -rf "$fake_bin"
 
 echo "== 2. install the distribution's GTK 4 and WebKitGTK 6.0"
