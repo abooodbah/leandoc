@@ -373,6 +373,20 @@ Memory figures count the whole tree, as LeanMark does.
 - Linux: `scripts/package-linux.sh` builds the `.deb` with CPack, with the
   desktop entry, AppStream metadata, icons, and notices, and
   `tests/hosts/Test-DebianPackage.sh` checks its contents and dependencies.
+- Linux AppImage: `scripts/package-appimage.sh` installs the same build tree
+  into an AppDir and packs `LeanDoc-vX-linux-x86_64.AppImage` with pinned
+  appimagetool and type2 runtime downloads. It holds LeanDoc only and uses
+  the system's GTK 4 and WebKitGTK 6.0. Bundling them was tried and dropped:
+  a release WebKitGTK starts its helper processes (`WebKitWebProcess`,
+  `WebKitNetworkProcess`) only from the absolute directory it was compiled
+  with and ignores `WEBKIT_EXEC_PATH`, so bundled helpers are not used unless
+  the library is patched, and a linuxdeploy bundle still needed the host's
+  HarfBuzz and Fontconfig in clean containers. `packaging/appimage/AppRun`
+  checks for the libraries and the C library version, names the packages to
+  install when they are missing, and sets `LEANDOC_ASSETS_DIR` to the
+  AppImage's own assets, because `ResolveAssetRoot` reads
+  `/usr/share/leandoc/assets` first. `tests/hosts/Test-AppImageLifecycle.sh`
+  runs it in clean Ubuntu, Fedora and Arch Linux containers (L-05).
 - macOS: `macos/scripts/package-macos.sh` makes the ad-hoc signed universal
   ZIP, its `.sha256`, and `.metadata.json`, which states that the build is
   not notarized.
