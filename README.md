@@ -210,6 +210,22 @@ and the reader assets. It offers LeanDoc for Word documents without replacing
 your default app. A later launch opens its files as tabs of the running
 window.
 
+Releases after 0.5.0 also carry `LeanDoc-vX-linux-x86_64.AppImage` for other
+x86-64 distributions. It holds LeanDoc only and uses the system's GTK 4 and
+WebKitGTK 6.0, so install those first (Fedora: `sudo dnf install gtk4
+webkitgtk6.0`; Arch Linux: `sudo pacman -S gtk4 webkitgtk-6.0`), then:
+
+```sh
+chmod +x LeanDoc-vX-linux-x86_64.AppImage
+./LeanDoc-vX-linux-x86_64.AppImage report.docx
+```
+
+It needs glibc 2.38 or newer, so it does not run on Ubuntu 22.04 or
+Debian 12. If a library is missing it exits with a message that names the
+package to install. It does not add a menu entry or file association; a
+tool such as Gear Lever or AppImageLauncher can do that. CI runs it in clean
+Ubuntu 24.04, Fedora 45 and Arch Linux containers.
+
 ### macOS universal preview
 
 The ZIP holds `LeanDoc.app` with Intel and Apple silicon slices. Move it to
