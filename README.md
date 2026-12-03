@@ -6,7 +6,7 @@ Open a .docx without Microsoft Office. LeanDoc shows the document as pages, neve
 
 [![Latest release](https://img.shields.io/github/v/release/abooodbah/leandoc)](https://github.com/abooodbah/leandoc/releases/latest) [![winget package version](https://img.shields.io/winget/v/abooodbah.LeanDoc)](https://github.com/microsoft/winget-pkgs/tree/master/manifests/a/abooodbah/LeanDoc) [![Microsoft Store](https://img.shields.io/badge/Microsoft%20Store-9NSM04BJL6F6-0078D4)](https://apps.microsoft.com/detail/9NSM04BJL6F6) [![MIT license](https://img.shields.io/github/license/abooodbah/leandoc)](LICENSE) [![GitHub downloads](https://img.shields.io/github/downloads/abooodbah/leandoc/total)](https://github.com/abooodbah/leandoc/releases)
 
-<a href="https://alternativeto.net/software/leandoc/about/?utm_source=badge&utm_medium=referral"><img src="site/assets/alternativeto-badge.svg" width="171" height="55" alt="LeanDoc is listed on AlternativeTo"></a>
+<a href="https://apps.microsoft.com/detail/9NSM04BJL6F6"><img src="site/assets/microsoft-store-badge.svg" width="201" height="55" alt="Download LeanDoc from the Microsoft Store"></a> <a href="https://alternativeto.net/software/leandoc/about/?utm_source=badge&utm_medium=referral"><img src="site/assets/alternativeto-badge.svg" width="171" height="55" alt="LeanDoc is listed on AlternativeTo"></a>
 
 **Read the document, not the office suite.**
 

@@ -1276,6 +1276,10 @@ code {
 }
 
 .footer-badge {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4);
   margin-top: var(--space-6);
 }
 
