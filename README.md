@@ -617,9 +617,13 @@ runtime may contact its vendor on its own, under its vendor's terms.
   stay until you delete them.
 - Windows, through Chocolatey: `choco uninstall leandoc`, from an administrator
   shell.
+- Windows, through Scoop: `scoop uninstall leandoc`.
 - Linux: `sudo apt remove leandoc`. Your settings file
   `$XDG_CONFIG_HOME/leandoc/settings.ini` stays until you delete it.
-- macOS: move `LeanDoc.app` to the Trash.
+- Linux, AppImage: delete the `.AppImage` file. The settings file stays, as
+  above.
+- macOS: move `LeanDoc.app` to the Trash, or, if Homebrew installed it, run
+  `brew uninstall --cask leandoc`.
 
 ## License
 

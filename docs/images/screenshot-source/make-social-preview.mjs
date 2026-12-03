@@ -21,9 +21,12 @@ function findChromium() {
       continue;
     }
     for (const build of readdirSync(cache).filter((name) => /^chromium-\d+$/.test(name)).sort().reverse()) {
-      const candidate = path.join(cache, build, "chrome-linux", "chrome");
-      if (existsSync(candidate)) {
-        return candidate;
+      // Newer Playwright builds put Chromium in chrome-linux64.
+      for (const folder of ["chrome-linux", "chrome-linux64"]) {
+        const candidate = path.join(cache, build, folder, "chrome");
+        if (existsSync(candidate)) {
+          return candidate;
+        }
       }
     }
   }

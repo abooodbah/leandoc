@@ -207,12 +207,13 @@
             takes the theme's colours if you choose.
           </p>
           <ul class="check-list">
-            <li>Styles, theme fonts and colours, numbering, tables, pictures, headers, footers, and notes</li>
+            <li>Styles, theme fonts and colours, numbering, tables, pictures, equations, headers, footers, and notes</li>
             <li>Arabic and other right-to-left text, lists, and tables</li>
             <li>Two-column pages, floating tables and figures, tab stops with leaders, and page numbers, laid out closer to Word</li>
             <li>Navigation pane from the headings, find, zoom from 50 to 300 percent, and copy all text</li>
             <li>Tabs in one window, and reload when the file changes on disk</li>
             <li>System, Light, Dark, Dim, and Dusk themes, a settings panel, and keyboard shortcuts for every action</li>
+            <li>Buttons and menus in English, Simplified Chinese, or Japanese, following the system language unless you choose one in Settings</li>
           </ul>
         </div>
         <div class="editor-order" aria-labelledby="editor-heading">
@@ -375,6 +376,19 @@
                 installs the same portable build from an administrator shell.
                 A new version reaches Chocolatey once its moderators have
                 approved it.</p>
+            </div>
+            <div class="winget-note">
+              <p class="winget-label">Scoop</p>
+              <pre><code>scoop bucket add lean https://github.com/abooodbah/scoop-bucket
+scoop install lean/leandoc</code></pre>
+              <p>Installs the same portable build from the GitHub release.</p>
+            </div>
+            <div class="winget-note">
+              <p class="winget-label">Homebrew (macOS)</p>
+              <pre><code>brew install --cask abooodbah/tap/leandoc</code></pre>
+              <p>Installs the macOS preview. It is not notarized, so approve
+                the first launch under System Settings &gt; Privacy &amp;
+                Security.</p>
             </div>
           </div>
         </div>

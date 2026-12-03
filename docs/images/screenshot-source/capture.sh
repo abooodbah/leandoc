@@ -40,6 +40,12 @@ sleep 1
 
 mkdir -p "$work/config/leandoc"
 printf '[Reader]\nTheme=%s\nView=%s\nRecent=\n' "$theme" "$view" > "$work/config/leandoc/settings.ini"
+# Since 0.5.0 a fresh settings file brings up the first-run panel under the
+# toolbar. Record it as shown so the capture holds the document only; set
+# CAPTURE_FIRST_RUN=1 to capture the panel.
+if [[ ${CAPTURE_FIRST_RUN:-0} != 1 ]]; then
+  printf '[FirstRun]\nShown=true\n' >> "$work/config/leandoc/settings.ini"
+fi
 
 DISPLAY=$display XDG_CONFIG_HOME="$work/config" GTK_A11Y=none \
   WEBKIT_DISABLE_COMPOSITING_MODE=${WEBKIT_DISABLE_COMPOSITING_MODE:-1} \
