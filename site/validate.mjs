@@ -140,8 +140,9 @@ const expectedBlock = workflow.match(/expected=\(\s*([\s\S]*?)\)/);
 const workflowAssets = expectedBlock
   ? [...expectedBlock[1].matchAll(/"([^"]+)"/g)].map((m) => m[1].replace("${LEANDOC_VERSION}", version))
   : [];
-if (workflowAssets.length !== 7) {
-  fail(`could not read the seven release assets from build.yml; found ${workflowAssets.length}`);
+// Nine since the AppImage and its .sha256 joined the release (#68).
+if (workflowAssets.length !== 9) {
+  fail(`could not read the nine release assets from build.yml; found ${workflowAssets.length}`);
 }
 const mentioned = [...html.matchAll(/LeanDoc-v[0-9A-Za-z.]+-(?:windows|linux|macos)[0-9A-Za-z._-]*/g)]
   .map((m) => m[0].replace(/[.]+$/, ""));
