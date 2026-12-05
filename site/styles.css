@@ -895,6 +895,15 @@ code {
   margin: var(--space-12) 0 0;
 }
 
+/* A command card in the list may scroll its own line, not widen the page. */
+.faq-list > .winget-note {
+  min-width: 0;
+}
+
+.winget-note p code {
+  overflow-wrap: anywhere;
+}
+
 .faq-item h3 {
   margin: 0;
   font-size: 1.125rem;
