@@ -41,7 +41,10 @@ browser at desktop, tablet, and phone widths.
 ## On a new release
 
 Change the version and asset links in `index.html` (the release line, the
-download buttons, the platform table, and the JSON-LD), and the package size
-in the facts strip if it was measured again. `node site/validate.mjs` and
+download buttons, the platform table, and the JSON-LD), the download sizes
+beside the buttons and in the platform table (from
+`gh release view --json assets`, in decimal MB to one decimal place), and the
+package size in the facts strip if it was measured again. The sizes are also
+in the README's platform table and checked by `site/validate.mjs`. `node site/validate.mjs` and
 `node scripts/Test-ReleaseEngineering.mjs` fail until they match
 `package.json`.

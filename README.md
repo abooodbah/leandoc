@@ -121,9 +121,9 @@ for 14 days. The APK is also attached to each
 
 | Operating system | Architecture | v0.5.0 artifact | Runtime |
 | --- | --- | --- | --- |
-| Windows 10 / 11 | x64 | [LeanDoc-v0.5.0-windows-x64.zip](https://github.com/abooodbah/leandoc/releases/download/v0.5.0/LeanDoc-v0.5.0-windows-x64.zip) | Microsoft Edge WebView2 Runtime |
-| Ubuntu 24.04 and compatible | x86-64 | [LeanDoc-v0.5.0-linux-x86_64.deb](https://github.com/abooodbah/leandoc/releases/download/v0.5.0/LeanDoc-v0.5.0-linux-x86_64.deb) | GTK 4 and WebKitGTK 6.0 |
-| macOS 12 or later | Intel and Apple silicon | [LeanDoc-v0.5.0-macos-universal-preview.zip](https://github.com/abooodbah/leandoc/releases/download/v0.5.0/LeanDoc-v0.5.0-macos-universal-preview.zip) | Preview, system WKWebView |
+| Windows 10 / 11 | x64 | [LeanDoc-v0.5.0-windows-x64.zip](https://github.com/abooodbah/leandoc/releases/download/v0.5.0/LeanDoc-v0.5.0-windows-x64.zip), 1.1 MB | Microsoft Edge WebView2 Runtime |
+| Ubuntu 24.04 and compatible | x86-64 | [LeanDoc-v0.5.0-linux-x86_64.deb](https://github.com/abooodbah/leandoc/releases/download/v0.5.0/LeanDoc-v0.5.0-linux-x86_64.deb), 0.7 MB | GTK 4 and WebKitGTK 6.0 |
+| macOS 12 or later | Intel and Apple silicon | [LeanDoc-v0.5.0-macos-universal-preview.zip](https://github.com/abooodbah/leandoc/releases/download/v0.5.0/LeanDoc-v0.5.0-macos-universal-preview.zip), 0.9 MB | Preview, system WKWebView |
 
 Each artifact has an adjacent `.sha256` sidecar on the
 [v0.5.0 release](https://github.com/abooodbah/leandoc/releases/tag/v0.5.0).
