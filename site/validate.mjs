@@ -262,7 +262,7 @@ requireMatch(html, /<link\s+rel="alternate"\s+type="application\/atom\+xml"[^>]*
 // Each one is plain HTML in its own folder, uses the same style sheet, is linked
 // from index.html, and is listed in the sitemap. It loads no script at all.
 
-const taskPages = ["open-docx-without-word"];
+const taskPages = ["open-docx-without-word", "for-it"];
 for (const slug of taskPages) {
   const name = `${slug}/index.html`;
   const page = await readFile(resolve(siteRoot, name), "utf8").catch(() => null);
@@ -300,6 +300,41 @@ for (const slug of taskPages) {
     if (!/\salt="[^"]*"/.test(match[1])) fail(`${name}: image has no alt attribute`);
     if (!/\swidth="\d+"/.test(match[1]) || !/\sheight="\d+"/.test(match[1])) fail(`${name}: image needs width and height`);
   }
+}
+
+// --- Download sizes -------------------------------------------------------------------
+// The size of each package beside the hero's download buttons and in the
+// platform table: GitHub's byte counts for the release assets in decimal
+// megabytes, rounded to one decimal place.
+
+for (const label of ["Windows ZIP, 1.1 MB", "Linux .deb, 0.7 MB", "macOS preview ZIP, 0.9 MB"]) {
+  const count = html.split(label).length - 1;
+  if (count !== 2) fail(`the hero buttons and the platform table must each show "${label}"; found ${count}`);
+}
+
+// --- For IT page -----------------------------------------------------------------------
+// The facts an administrator acts on, each taken from the repository's code or
+// docs: installer/, src/windows/App.cpp, docs/update-check.md, store/msix and
+// the MSIX_IDENTITY_NAME repository variable.
+
+const itPage = await readFile(resolve(siteRoot, "for-it", "index.html"), "utf8").catch(() => "");
+for (const [fact, why] of [
+  ["HKCU\\Software\\LeanDoc", "the settings key"],
+  ["%LOCALAPPDATA%\\LeanDoc\\WebView2", "the WebView2 data folder"],
+  ["%LOCALAPPDATA%\\Programs\\LeanDoc", "the install folder"],
+  ["Microsoft Edge WebView2 Runtime", "the WebView2 prerequisite"],
+  ["install.ps1 -Quiet", "the quiet install command"],
+  ["uninstall.ps1\" -Quiet", "the quiet uninstall command"],
+  ["<code>winget install abooodbah.LeanDoc</code>", "the winget id"],
+  ["<code>winget install --id 9NSM04BJL6F6 --source msstore</code>", "the Store id"],
+  ["GET https://api.github.com/repos/abooodbah/leandoc/releases/latest", "the one update check request"],
+  ["off by default", "that the update check is off by default"],
+  ["no telemetry", "that there is no telemetry"],
+  ["gh attestation verify &lt;file&gt; --repo abooodbah/leandoc", "the attestation command"],
+  [".sha256", "the checksum files"],
+  ["LeanAppsStudio.LeanDoc", "the Store package name for allow lists"],
+]) {
+  if (!itPage.includes(fact)) fail(`for-it/index.html must name ${why}: ${fact}`);
 }
 
 // LeanDoc does not render .doc files; no surface may call it a .doc viewer.
