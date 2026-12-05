@@ -353,6 +353,12 @@ requireMatch(css, /prefers-reduced-motion:\s*reduce/i, "reduced-motion support i
 requireMatch(css, /prefers-color-scheme:\s*dark/i, "dark appearance support is required");
 requireMatch(css, /@media\s*\(max-width:\s*68rem\)/i, "tablet layout rules are required");
 requireMatch(css, /@media\s*\(max-width:\s*52rem\)/i, "phone layout rules are required");
+// The For IT page's command cards sit in .faq-list, which is one 1fr column on
+// a phone; without these a long command or registry path widens the page.
+requireMatch(css, /\.faq-list > \.winget-note\s*\{[^}]*min-width:\s*0;/,
+  "a command card in .faq-list must be allowed to shrink (min-width: 0)");
+requireMatch(css, /\.winget-note p code\s*\{[^}]*overflow-wrap:\s*anywhere;/,
+  "inline code in a command card must wrap");
 
 // --- Writing rules over every text file in site/ ---------------------------------------
 
