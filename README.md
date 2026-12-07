@@ -121,10 +121,10 @@ for 14 days. The APK is also attached to each
 
 | Operating system | Architecture | v0.6.0 artifact | Runtime |
 | --- | --- | --- | --- |
-| Windows 10 / 11 | x64 | [LeanDoc-v0.6.0-windows-x64.zip](https://github.com/abooodbah/leandoc/releases/download/v0.6.0/LeanDoc-v0.6.0-windows-x64.zip), SIZE_WIN MB | Microsoft Edge WebView2 Runtime |
-| Ubuntu 24.04 and compatible | x86-64 | [LeanDoc-v0.6.0-linux-x86_64.deb](https://github.com/abooodbah/leandoc/releases/download/v0.6.0/LeanDoc-v0.6.0-linux-x86_64.deb), SIZE_DEB MB | GTK 4 and WebKitGTK 6.0 |
-| Other Linux with glibc 2.38 or newer | x86-64 | [LeanDoc-v0.6.0-linux-x86_64.AppImage](https://github.com/abooodbah/leandoc/releases/download/v0.6.0/LeanDoc-v0.6.0-linux-x86_64.AppImage), SIZE_APPIMAGE MB | System GTK 4 and WebKitGTK 6.0 |
-| macOS 12 or later | Intel and Apple silicon | [LeanDoc-v0.6.0-macos-universal-preview.zip](https://github.com/abooodbah/leandoc/releases/download/v0.6.0/LeanDoc-v0.6.0-macos-universal-preview.zip), SIZE_MAC MB | Preview, system WKWebView |
+| Windows 10 / 11 | x64 | [LeanDoc-v0.6.0-windows-x64.zip](https://github.com/abooodbah/leandoc/releases/download/v0.6.0/LeanDoc-v0.6.0-windows-x64.zip), 1.2 MB | Microsoft Edge WebView2 Runtime |
+| Ubuntu 24.04 and compatible | x86-64 | [LeanDoc-v0.6.0-linux-x86_64.deb](https://github.com/abooodbah/leandoc/releases/download/v0.6.0/LeanDoc-v0.6.0-linux-x86_64.deb), 0.8 MB | GTK 4 and WebKitGTK 6.0 |
+| Other Linux with glibc 2.38 or newer | x86-64 | [LeanDoc-v0.6.0-linux-x86_64.AppImage](https://github.com/abooodbah/leandoc/releases/download/v0.6.0/LeanDoc-v0.6.0-linux-x86_64.AppImage), 1.7 MB | System GTK 4 and WebKitGTK 6.0 |
+| macOS 12 or later | Intel and Apple silicon | [LeanDoc-v0.6.0-macos-universal-preview.zip](https://github.com/abooodbah/leandoc/releases/download/v0.6.0/LeanDoc-v0.6.0-macos-universal-preview.zip), 1.0 MB | Preview, system WKWebView |
 
 Each artifact has an adjacent `.sha256` sidecar on the
 [v0.6.0 release](https://github.com/abooodbah/leandoc/releases/tag/v0.6.0).

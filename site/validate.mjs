@@ -305,9 +305,10 @@ for (const slug of taskPages) {
 // --- Download sizes -------------------------------------------------------------------
 // The size of each package beside the hero's download buttons and in the
 // platform table: GitHub's byte counts for the release assets in decimal
-// megabytes, rounded to one decimal place.
+// megabytes, rounded to one decimal place. For 0.6.0 they were read before the
+// tag from the packages that CI built from the release commit.
 
-for (const label of ["Windows ZIP, SIZE_WIN MB", "Linux .deb, SIZE_DEB MB", "Linux AppImage, SIZE_APPIMAGE MB", "macOS preview ZIP, SIZE_MAC MB"]) {
+for (const label of ["Windows ZIP, 1.2 MB", "Linux .deb, 0.8 MB", "Linux AppImage, 1.7 MB", "macOS preview ZIP, 1.0 MB"]) {
   const count = html.split(label).length - 1;
   if (count !== 2) fail(`the hero buttons and the platform table must each show "${label}"; found ${count}`);
 }
