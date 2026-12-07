@@ -15,9 +15,9 @@ param(
 #   U-07  every security fixture: --smoke-test renders the ones the core
 #         accepts and exits 1 for the ones it rejects; never a crash, never
 #         a hang (20 s).
-#   U-08  the other kinds (.doc, encrypted, .odt, .rtf, a renamed .xlsx, an
-#         empty ZIP, text named .docx): --smoke-test exits 1 within 20 s,
-#         the fallback page instead of a crash.
+#   U-08  the other kinds: OpenDocument text (.odt) renders (exit 0); .doc,
+#         encrypted, .rtf, a renamed .xlsx, an empty ZIP, and text named
+#         .docx exit 1 within 20 s, the fallback page instead of a crash.
 # Writes usage-windows.json and usage-windows.md; exits 1 on a failure.
 
 Set-StrictMode -Version Latest
@@ -38,7 +38,7 @@ foreach ($left in @(Get-LeanDocProcessesByPath -ExePath $ExePath)) {
 }
 $fixturesRoot = Join-Path $testsRoot 'fixtures'
 $expected = Get-Content -LiteralPath (Join-Path $fixturesRoot 'expected.json') -Raw | ConvertFrom-Json
-$renderable = @('docx', 'docm', 'dotx', 'dotm')
+$renderable = @('docx', 'docm', 'dotx', 'dotm', 'odt')
 $results = [ordered]@{}
 
 function Add-Result([string]$Id, [string]$Task, [bool]$Passed, [string]$Detail) {

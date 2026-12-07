@@ -520,6 +520,119 @@ describe("fidelity bar (FIDELITY-01)", () => {
   });
 });
 
+// OpenDocument text opens in the reading view. The page view lays out Word's
+// page geometry, which the core's package for an .odt does not carry, so the
+// page control says so instead of switching. The user's own view choice is
+// kept for Word files and never changed by an .odt.
+const PAGE_VIEW_WORD_ONLY = "Page view is for Word files. OpenDocument files open in the reading view.";
+
+describe("OpenDocument text in the reading view (ODT-01)", () => {
+  test("an .odt opens in the reading view, and the page control says why", async () => {
+    await withHost({ view: "page" }, async (host) => {
+      await openFixture(host, "tables.docx", { report: { kind: "odt" }, fileName: "notes.odt" });
+      assert.equal(await host.page.getAttribute("html", "data-view"), "reading", "the reading view is used");
+      assert.equal(await host.page.getAttribute("#viewReading", "aria-pressed"), "true");
+      assert.equal(await host.page.getAttribute("#viewPage", "aria-pressed"), "false");
+      assert.equal(await host.page.getAttribute("#viewPage", "aria-disabled"), "true", "the page control is marked unavailable");
+      assert.equal(await host.page.getAttribute("#viewPage", "title"), PAGE_VIEW_WORD_ONLY);
+      assert.equal(await host.page.locator("#docBody section.docx > header").count(), 0, "no page headers");
+      assert.deepEqual(host.ofType("setView"), [], "the saved view is not changed");
+
+      await host.page.click("#viewPage");
+      assert.equal(await host.page.textContent("#statusToast"), PAGE_VIEW_WORD_ONLY, "a click says why");
+      await host.page.locator("#docScroller").focus();
+      await host.page.keyboard.press("Control+Shift+V");
+      assert.equal(await host.page.getAttribute("html", "data-view"), "reading", "Ctrl+Shift+V keeps the reading view");
+      await host.send({ type: "theme", theme: "light", view: "page" });
+      assert.equal(await host.page.getAttribute("html", "data-view"), "reading", "the host's saved view does not apply to an .odt");
+      assert.deepEqual(host.ofType("setView"), [], "nothing asks the host to save a view");
+
+      await host.page.keyboard.press("Control+/");
+      const pageChoice = host.page.locator('input[name="settings-view"][value="page"]');
+      assert.equal(await pageChoice.isDisabled(), true, "the settings panel offers no page view for an .odt");
+      assert.equal(await host.page.locator('input[name="settings-view"][value="reading"]').isChecked(), true);
+      await host.page.keyboard.press("Escape");
+      await screenshot(host, "odt-reading-view");
+
+      // A Word file in another tab gets the user's own view back.
+      const { bytes, report } = fixture("tables.docx");
+      await host.openDocument({ tab: 2, bytes, report: { ...report }, fileName: "tables.docx" });
+      assert.equal(await host.page.getAttribute("html", "data-view"), "page", "a Word file opens in the saved view");
+      assert.notEqual(await host.page.getAttribute("#viewPage", "aria-disabled"), "true");
+      assert.notEqual(await host.page.getAttribute("#viewPage", "title"), PAGE_VIEW_WORD_ONLY);
+      assert.equal(await pageChoice.isDisabled(), false);
+      assert.deepEqual(host.ofType("setView"), []);
+    });
+  });
+
+  test("the page control's note is in Japanese and Chinese too", async () => {
+    for (const [language, phrase] of [["ja", "Word"], ["zh-CN", "Word"]]) {
+      await withHost({ language, systemLanguage: language }, async (host) => {
+        await openFixture(host, "tables.docx", { report: { kind: "odt" }, fileName: "notes.odt" });
+        const title = await host.page.getAttribute("#viewPage", "title");
+        assert.ok(title && title !== PAGE_VIEW_WORD_ONLY && title.includes(phrase), `${language}: ${title}`);
+      });
+    }
+  });
+});
+
+describe("OpenDocument text through leandoc-inspect (ODT-01)", { skip: !process.env.LEANDOC_INSPECT && "LEANDOC_INSPECT is not set" }, () => {
+  test("headings, run styles, lists, a table, a picture, a link, and a footnote are shown", async () => {
+    const source = path.join(repositoryRoot, "tests", "fixtures", "kinds", "opendocument.odt");
+    const directory = mkdtempSync(path.join(os.tmpdir(), "leandoc-odt-"));
+    const inspect = process.env.LEANDOC_INSPECT;
+    const lines = execFileSync(inspect, [source], { encoding: "utf8" }).trim().split("\n");
+    const report = JSON.parse(lines[lines.length - 1]);
+    const sanitized = path.join(directory, "sanitized.docx");
+    execFileSync(inspect, ["--write-sanitized", sanitized, source], { stdio: "pipe" });
+    assert.equal(report.kind, "odt");
+    try {
+      await withHost({ view: "page" }, async (host) => {
+        const rendered = await host.openDocument({ bytes: readFileSync(sanitized), report, fileName: "opendocument.odt" });
+        assert.equal(rendered.type, "rendered");
+        assert.equal(await host.page.getAttribute("html", "data-view"), "reading");
+        const state = await host.page.evaluate(() => {
+          const body = document.querySelector("#docBody");
+          const styled = (text, test) => Array.from(body.querySelectorAll("span")).some((span) =>
+            span.textContent === text && test(getComputedStyle(span)));
+          return {
+            text: body.textContent.replace(/\s+/g, " "),
+            bold: styled("bold words", (style) => Number(style.fontWeight) >= 600),
+            strong: styled("strong text", (style) => Number(style.fontWeight) >= 600),
+            italic: styled("italic words", (style) => style.fontStyle === "italic"),
+            underline: styled("underlined words", (style) => style.textDecorationLine.includes("underline")),
+            centered: Array.from(body.querySelectorAll("p")).some((p) =>
+              p.textContent.trim() === "Centered line." && getComputedStyle(p).textAlign === "center"),
+            listItems: Array.from(body.querySelectorAll("p")).filter((p) => /docx-num-/.test(p.className)).length,
+            cells: body.querySelectorAll("td").length,
+            spanned: Array.from(body.querySelectorAll("td")).some((td) => td.colSpan === 2),
+            picture: Array.from(body.querySelectorAll("img")).some((img) => img.complete && img.naturalWidth === 16),
+            link: Array.from(body.querySelectorAll("a")).some((a) => a.getAttribute("href") === "https://example.com/" &&
+              a.textContent === "Example site"),
+            footnote: body.textContent.includes("The footnote text.")
+          };
+        });
+        for (const phrase of ["Quarterly notes", "Plain words, bold words, italic words, and underlined words.",
+          "First bullet", "Nested bullet", "Step two", "Spans two columns", "A sentence with a footnote."]) {
+          assert.ok(state.text.includes(phrase), `text "${phrase}"`);
+        }
+        assert.deepEqual({ ...state, text: undefined }, {
+          text: undefined, bold: true, strong: true, italic: true, underline: true, centered: true,
+          listItems: 5, cells: 5, spanned: true, picture: true, link: true, footnote: true
+        });
+        const outline = await host.page.$$eval("#outlineList a", (links) => links.map((link) => link.textContent));
+        assert.deepEqual(outline, ["Quarterly notes", "Lists", "Table"]);
+        const linkPosted = host.waitFor((message) => message.type === "link");
+        await host.page.click('#docBody a[href="https://example.com/"]');
+        assert.deepEqual(await linkPosted, { type: "link", href: "https://example.com/" });
+        await screenshot(host, "odt-through-core");
+      });
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("fallback pages and empty state (VIEW-01)", () => {
   test("each kind has its sentence and the editor action", async () => {
     for (const entry of fixtures.config.fallbacks) {

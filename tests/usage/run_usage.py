@@ -490,7 +490,6 @@ def u08(ctx):
         cases = {
             "legacy.doc": (SECURITY / "legacy.doc", "legacy-doc", "Word 97-2003"),
             "protected.docx": (SECURITY / "encrypted.docx", "encrypted-ooxml", "password protected"),
-            "minutes.odt": (KINDS / "minimal.odt", "odt", "OpenDocument"),
             "budget.docx": (KINDS / "spreadsheet.xlsx", "missing-main-part", "Word document part"),
             "empty.docx": (None, None, None),
         }
@@ -520,6 +519,24 @@ def u08(ctx):
                 else:
                     check(state["message"].strip() != "", f"{name}: a readable message")
                 check(state["editor"] and state["editorLabel"], f"{name}: the open-in-editor action")
+            # OpenDocument text renders, in the reading view, and the page
+            # control says page view is for Word files.
+            target = work / "minutes.odt"
+            shutil.copy(KINDS / "opendocument.odt", target)
+            app.command(f"open {target}")
+            app.wait("document.getElementById('fileName').textContent === 'minutes.odt'"
+                     " && document.documentElement.dataset.renderState === 'ready'")
+            odt = app.js("""return {view: document.documentElement.dataset.view,
+                pageControl: document.getElementById('viewPage').getAttribute('aria-disabled'),
+                note: document.getElementById('viewPage').title,
+                text: document.getElementById('docBody').textContent};""")
+            ctx.shot(app, "U-08-minutes-odt")
+            check(odt["view"] == "reading", f"minutes.odt: reading view, not {odt['view']}")
+            check(odt["pageControl"] == "true", "minutes.odt: the page control is marked unavailable")
+            check("Word files" in odt["note"], f"minutes.odt: the page control says why ({odt['note']!r})")
+            check("Quarterly notes" in odt["text"] and "Spans two columns" in odt["text"],
+                  "minutes.odt: its text is shown")
+            rows.append(("minutes.odt", {"code": "rendered", "message": odt["view"] + " view"}))
         return "; ".join(f"{n}: {s['code']} '{s['message']}'" for n, s in rows)
     finally:
         shutil.rmtree(work, ignore_errors=True)

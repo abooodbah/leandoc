@@ -41,7 +41,7 @@ from leandoc_driver import Build, Session, wait_for_no_leftovers, xdotool  # noq
 import make_report  # noqa: E402
 
 EXPECTED = json.loads((ROOT / "tests" / "fixtures" / "expected.json").read_text("utf-8"))
-RENDERABLE = {"docx", "docm", "dotx", "dotm"}
+RENDERABLE = {"docx", "docm", "dotx", "dotm", "odt"}
 failures = []
 
 

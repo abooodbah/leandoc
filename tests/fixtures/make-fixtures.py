@@ -734,6 +734,229 @@ def compound_file(streams):
 
 
 # ---------------------------------------------------------------------------
+# OpenDocument text fixtures
+#
+# Written by hand from the OpenDocument 1.3 schema, the way LibreOffice
+# saves them: a stored mimetype entry first, then content.xml, styles.xml,
+# meta.xml, and the manifest.
+
+ODF_NS = {
+    "office": "urn:oasis:names:tc:opendocument:xmlns:office:1.0",
+    "style": "urn:oasis:names:tc:opendocument:xmlns:style:1.0",
+    "text": "urn:oasis:names:tc:opendocument:xmlns:text:1.0",
+    "table": "urn:oasis:names:tc:opendocument:xmlns:table:1.0",
+    "draw": "urn:oasis:names:tc:opendocument:xmlns:drawing:1.0",
+    "fo": "urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0",
+    "xlink": "http://www.w3.org/1999/xlink",
+    "dc": "http://purl.org/dc/elements/1.1/",
+    "meta": "urn:oasis:names:tc:opendocument:xmlns:meta:1.0",
+    "svg": "urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0",
+    "script": "urn:oasis:names:tc:opendocument:xmlns:script:1.0",
+    "loext": "urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0",
+}
+ODF_DECLS = " ".join(f'xmlns:{k}="{v}"' for k, v in ODF_NS.items())
+ODT_MIME = "application/vnd.oasis.opendocument.text"
+
+
+def odt_package(body, automatic_styles="", scripts="", styles="", title="", extra=()):
+    """An .odt: body is the content of office:text; extra is (name, bytes,
+    media type) entries."""
+    content = (XML_DECL + f'<office:document-content {ODF_DECLS} office:version="1.3">'
+               f'{scripts}<office:automatic-styles>{automatic_styles}</office:automatic-styles>'
+               f'<office:body><office:text>{body}</office:text></office:body>'
+               '</office:document-content>')
+    styles_xml = (XML_DECL + f'<office:document-styles {ODF_DECLS} office:version="1.3">'
+                  f'<office:styles>{styles}</office:styles></office:document-styles>')
+    meta = (XML_DECL + f'<office:document-meta {ODF_DECLS} office:version="1.3"><office:meta>'
+            f'<dc:title>{xml_escape(title)}</dc:title><dc:creator>LeanDoc tests</dc:creator>'
+            '</office:meta></office:document-meta>')
+    files = [("content.xml", "text/xml"), ("styles.xml", "text/xml"), ("meta.xml", "text/xml")]
+    files += [(name, media) for name, _, media in extra]
+    manifest = (XML_DECL + '<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:'
+                'xmlns:manifest:1.0" manifest:version="1.3">'
+                f'<manifest:file-entry manifest:full-path="/" manifest:media-type="{ODT_MIME}"/>' +
+                "".join(f'<manifest:file-entry manifest:full-path="{xml_escape(name)}" '
+                        f'manifest:media-type="{media}"/>' for name, media in files) +
+                '</manifest:manifest>')
+    entries = [("mimetype", ODT_MIME, {"method": zipfile.ZIP_STORED}),
+               ("content.xml", content), ("styles.xml", styles_xml), ("meta.xml", meta)]
+    entries += [(name, data) for name, data, _ in extra]
+    entries.append(("META-INF/manifest.xml", manifest))
+    return zip_bytes(entries)
+
+
+def odt_p(inner, style="Standard"):
+    return f'<text:p text:style-name="{style}">{inner}</text:p>'
+
+
+def odt_text_fixture():
+    automatic = (
+        '<style:style style:name="T1" style:family="text">'
+        '<style:text-properties fo:font-weight="bold"/></style:style>'
+        '<style:style style:name="T2" style:family="text">'
+        '<style:text-properties fo:font-style="italic"/></style:style>'
+        '<style:style style:name="T3" style:family="text">'
+        '<style:text-properties style:text-underline-style="solid" '
+        'style:text-underline-width="auto" style:text-underline-color="font-color"/></style:style>'
+        '<style:style style:name="P1" style:family="paragraph" style:parent-style-name="Standard">'
+        '<style:paragraph-properties fo:text-align="center"/></style:style>'
+        '<text:list-style style:name="L1">'
+        '<text:list-level-style-bullet text:level="1" text:bullet-char="\u2022"/>'
+        '<text:list-level-style-bullet text:level="2" text:bullet-char="\u25e6"/>'
+        '</text:list-style>'
+        '<text:list-style style:name="L2">'
+        '<text:list-level-style-number text:level="1" style:num-suffix="." style:num-format="1"/>'
+        '</text:list-style>'
+        '<style:style style:name="fr1" style:family="graphic"/>')
+    styles = (
+        '<style:style style:name="Standard" style:family="paragraph" style:class="text"/>'
+        '<style:style style:name="Strong_20_Emphasis" style:display-name="Strong Emphasis" '
+        'style:family="text"><style:text-properties fo:font-weight="bold"/></style:style>')
+    body = (
+        '<text:sequence-decls><text:sequence-decl text:display-outline-level="0" '
+        'text:name="Illustration"/></text:sequence-decls>'
+        '<text:h text:style-name="Heading_20_1" text:outline-level="1">Quarterly notes</text:h>' +
+        odt_p('Plain words, <text:span text:style-name="T1">bold words</text:span>, '
+              '<text:span text:style-name="T2">italic words</text:span>, and '
+              '<text:span text:style-name="T3">underlined words</text:span>.') +
+        odt_p('A named style: <text:span text:style-name="Strong_20_Emphasis">strong text'
+              '</text:span>.') +
+        odt_p('Centered line.', "P1") +
+        '<text:h text:style-name="Heading_20_2" text:outline-level="2">Lists</text:h>'
+        '<text:list text:style-name="L1">'
+        f'<text:list-item>{odt_p("First bullet")}</text:list-item>'
+        f'<text:list-item>{odt_p("Second bullet")}'
+        f'<text:list><text:list-item>{odt_p("Nested bullet")}</text:list-item></text:list>'
+        '</text:list-item></text:list>'
+        '<text:list text:style-name="L2">'
+        f'<text:list-item>{odt_p("Step one")}</text:list-item>'
+        f'<text:list-item>{odt_p("Step two")}</text:list-item></text:list>'
+        '<text:h text:style-name="Heading_20_2" text:outline-level="2">Table</text:h>'
+        '<table:table table:name="Table1"><table:table-column table:number-columns-repeated="2"/>'
+        '<table:table-header-rows><table:table-row>'
+        f'<table:table-cell office:value-type="string">{odt_p("Name")}</table:table-cell>'
+        f'<table:table-cell office:value-type="string">{odt_p("Value")}</table:table-cell>'
+        '</table:table-row></table:table-header-rows>'
+        '<table:table-row>'
+        f'<table:table-cell office:value-type="string">{odt_p("Alpha")}</table:table-cell>'
+        f'<table:table-cell office:value-type="string">{odt_p("1")}</table:table-cell>'
+        '</table:table-row><table:table-row>'
+        '<table:table-cell table:number-columns-spanned="2" office:value-type="string">'
+        f'{odt_p("Spans two columns")}</table:table-cell><table:covered-table-cell/>'
+        '</table:table-row></table:table>' +
+        odt_p('A picture: <draw:frame draw:style-name="fr1" draw:name="Image1" '
+              'text:anchor-type="as-char" svg:width="2cm" svg:height="1cm" draw:z-index="0">'
+              '<draw:image xlink:href="Pictures/blue.png" xlink:type="simple" '
+              'xlink:show="embed" xlink:actuate="onLoad" draw:mime-type="image/png"/>'
+              '</draw:frame>') +
+        odt_p('A link: <text:a xlink:type="simple" xlink:href="https://example.com/">'
+              'Example site</text:a>.') +
+        odt_p('A sentence with a footnote.<text:note text:id="ftn1" text:note-class="footnote">'
+              '<text:note-citation>1</text:note-citation><text:note-body>' +
+              odt_p("The footnote text.", "Footnote") +
+              '</text:note-body></text:note>') +
+        odt_p('Three<text:s text:c="2"/>spaces, a<text:tab/>tab, and a<text:line-break/>break.'))
+    picture = png(16, 8, (0x1F, 0x4E, 0x99))
+    write("kinds/opendocument.odt", odt_package(
+        body, automatic, styles=styles, title="OpenDocument sample",
+        extra=[("Pictures/blue.png", picture, "image/png")]))
+    expect("kinds/opendocument.odt", "odt",
+           outline=[(1, "Quarterly notes", 0), (2, "Lists", 4), (2, "Table", 10)],
+           text=["Quarterly notes",
+                 "Plain words, bold words, italic words, and underlined words.",
+                 "A named style: strong text.",
+                 "Centered line.",
+                 "Lists",
+                 "First bullet", "Second bullet", "Nested bullet",
+                 "Step one", "Step two",
+                 "Table",
+                 "Name", "Value", "Alpha", "1", "Spans two columns",
+                 "A picture:",
+                 "A link: Example site.",
+                 "A sentence with a footnote.",
+                 "Three spaces, a tab, and a break."],
+           purpose="OpenDocument text: headings, run styles, a centered paragraph, bullet and "
+                   "numbered lists, a table with a spanned cell, a picture, a link, a footnote.")
+
+
+def odt_security_fixture():
+    scripts = (
+        '<office:scripts><office:script script:language="ooo:Basic"/>'
+        '<office:event-listeners><script:event-listener script:language="ooo:script" '
+        'script:event-name="dom:load" xlink:type="simple" '
+        'xlink:href="vnd.sun.star.script:Standard.Module1.Main?language=Basic&amp;location=document"/>'
+        '</office:event-listeners></office:scripts>')
+    automatic = '<style:style style:name="gr1" style:family="graphic"/>'
+    body = (
+        '<text:tracked-changes text:track-changes="true">'
+        '<text:changed-region xml:id="ct1" text:id="ct1"><text:deletion>'
+        '<office:change-info><dc:creator>Reviewer</dc:creator>'
+        '<dc:date>2026-01-01T00:00:00</dc:date></office:change-info>' +
+        odt_p("Deleted words never appear.") +
+        '</text:deletion></text:changed-region>'
+        '<text:changed-region xml:id="ct2" text:id="ct2"><text:insertion>'
+        '<office:change-info><dc:creator>Reviewer</dc:creator>'
+        '<dc:date>2026-01-01T00:00:00</dc:date></office:change-info>'
+        '</text:insertion></text:changed-region></text:tracked-changes>' +
+        odt_p("An OpenDocument file with content LeanDoc never runs or fetches.") +
+        odt_p('Kept text<text:change text:change-id="ct1"/> and '
+              '<text:change-start text:change-id="ct2"/>inserted words'
+              '<text:change-end text:change-id="ct2"/>.') +
+        odt_p('Remote picture: <draw:frame draw:name="Remote" text:anchor-type="as-char" '
+              'svg:width="1cm" svg:height="1cm"><draw:image xlink:type="simple" '
+              'xlink:href="https://example.com/tracker.png" xlink:show="embed" '
+              'xlink:actuate="onLoad"/></draw:frame>') +
+        odt_p('Links: <text:a xlink:type="simple" xlink:href="file:///etc/passwd">File link</text:a>, '
+              '<text:a xlink:type="simple" xlink:href="javascript:alert(1)">Script link</text:a>, '
+              '<text:a xlink:type="simple" xlink:href="https://example.com/safe">Web link</text:a>.') +
+        odt_p('<office:annotation><dc:creator>Reviewer</dc:creator>' +
+              odt_p("A comment that is not shown.") +
+              '</office:annotation>Commented text.') +
+        odt_p('An object: <draw:frame draw:name="Object1" text:anchor-type="as-char" '
+              'svg:width="4cm" svg:height="3cm"><draw:object xlink:href="./Object 1" '
+              'xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/>'
+              '<draw:image xlink:href="./ObjectReplacements/Object 1" xlink:type="simple" '
+              'xlink:show="embed" xlink:actuate="onLoad"/></draw:frame>') +
+        odt_p('A shape: <draw:custom-shape draw:style-name="gr1" text:anchor-type="as-char" '
+              'svg:width="2cm" svg:height="1cm"><draw:enhanced-geometry '
+              'draw:type="rectangle"/></draw:custom-shape>') +
+        '<text:section text:name="Linked"><text:section-source xlink:type="simple" '
+        'xlink:href="file:///C:/private/other.odt" text:filter-name="writer8"/>' +
+        odt_p("Cached section text.") + '</text:section>')
+    module = (XML_DECL + '<script:module xmlns:script="http://openoffice.org/2000/script" '
+              'script:name="Module1" script:language="StarBasic">Sub Main\nShell("calc")\nEnd Sub'
+              '</script:module>')
+    obj = (XML_DECL + f'<office:document-content {ODF_DECLS} office:version="1.3">'
+           '<office:body><office:chart/></office:body></office:document-content>')
+    write("security/odt-unsafe.odt", odt_package(
+        body, automatic, scripts=scripts, title="Unsafe OpenDocument",
+        extra=[("Basic/Standard/Module1.xml", module, "text/xml"),
+               ("Object 1/content.xml", obj, "text/xml"),
+               ("ObjectReplacements/Object 1", b"VCLMTF" + b"\x00" * 26,
+                "application/x-openoffice-gdimetafile;windows_formatname=\"GDIMetaFile\"")]))
+    expect("security/odt-unsafe.odt", "odt",
+           features={"comments": 1, "external-content": 1, "macros": 1, "ole-object": 1,
+                     "remote-image": 1, "shape": 1, "tracked-changes": 2},
+           outline=[],
+           text=["An OpenDocument file with content LeanDoc never runs or fetches.",
+                 "Kept text and inserted words.",
+                 "Remote picture:",
+                 "Links: File link, Script link, Web link.",
+                 "Commented text.",
+                 "An object:",
+                 "A shape:",
+                 "Cached section text."],
+           purpose="OpenDocument with a Basic macro and an event script, a deleted and an "
+                   "inserted tracked change, a remote picture, file and script links, a comment, "
+                   "an embedded chart object, a shape, and a section linked to another file.")
+
+
+def odt_fixtures():
+    odt_text_fixture()
+    odt_security_fixture()
+
+
+# ---------------------------------------------------------------------------
 # Classification fixtures
 
 
@@ -747,7 +970,8 @@ def kind_fixtures():
         ("content.xml", XML_DECL + '<office:document-content xmlns:office="urn:oasis:names:tc:'
                                    'opendocument:xmlns:office:1.0" office:version="1.3"/>'),
     ]))
-    expect("kinds/minimal.odt", "odt", purpose="A ZIP whose mimetype entry names ODF text.")
+    expect("kinds/minimal.odt", "odt", outline=[], text=[],
+           purpose="A ZIP whose mimetype entry names ODF text, with no body: an empty document.")
 
     write("kinds/spreadsheet.xlsx", zip_bytes([
         ("[Content_Types].xml", XML_DECL +
@@ -1621,6 +1845,7 @@ def write_expectations():
 def main():
     security_fixtures()
     kind_fixtures()
+    odt_fixtures()
     feature_fixtures()
     write_expectations()
     total = sum(path.stat().st_size for path in ROOT.rglob("*") if path.is_file())
