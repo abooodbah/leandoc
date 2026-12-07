@@ -6936,6 +6936,21 @@
   elements.settingsClose.addEventListener("click", function () {
     closeSettings(true);
   });
+  // The two links at the foot of Settings go to the host, which opens them in
+  // the system browser under the same rule as a link in a document. The page
+  // itself never navigates.
+  function handleSettingsLink(event) {
+    var link = event.target && event.target.closest ? event.target.closest("a.settings-link") : null;
+    if (!link || !elements.settingsPanel.contains(link)) {
+      return;
+    }
+    event.preventDefault();
+    if (event.type === "click") {
+      post({ type: "link", href: link.getAttribute("href") });
+    }
+  }
+  elements.settingsPanel.addEventListener("click", handleSettingsLink);
+  elements.settingsPanel.addEventListener("auxclick", handleSettingsLink);
   elements.settingsPanel.addEventListener("change", function (event) {
     var input = event.target;
     if (input.name === "settings-theme") {
