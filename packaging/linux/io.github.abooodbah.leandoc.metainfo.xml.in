@@ -39,6 +39,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.6.0" date="2026-12-07">
+      <description>
+        <p>OpenDocument text (.odt) opens in the reading view, with headings, lists, tables, pictures, links and footnotes. Macros and scripts never run. Settings link to the source and issues and to the other Lean apps. A Linux AppImage joins the release files.</p>
+      </description>
+    </release>
     <release version="0.5.0" date="2026-12-01">
       <description>
         <p>Equations that showed a marker are now drawn. Settings name the running version and hold an optional update check, off unless you turn it on, that asks GitHub at most once a day for the latest release number. A panel asks once whether to turn it on.</p>
