@@ -289,7 +289,7 @@ test("every status message a host sends has a translation", () => {
 
 test("every sentence the core and the hosts put in a report has a translation", () => {
   const sources = ["src/core/DocCore.cpp", "src/core/Zip.cpp", "src/core/Xml.cpp", "src/core/Cfb.cpp",
-    "src/core/Word.cpp", "src/windows/Platform.cpp"];
+    "src/core/Word.cpp", "src/core/Odt.cpp", "src/windows/Platform.cpp"];
   const fixed = [];
   const codes = new Set();
   const literals = /((?:"(?:[^"\\]|\\.)*"\s*)+)/.source;

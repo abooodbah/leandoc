@@ -44,7 +44,8 @@ foreach ($left in @(Get-LeanDocProcessesByPath -ExePath $ExePath)) {
     Write-Warning ('Stopping LeanDoc process {0} left by an earlier step.' -f $left.Id)
     Stop-LeanDocTestProcessTree -RootProcess $left
 }
-$fixtures = @(Get-ChildItem -LiteralPath (Join-Path $testsRoot 'fixtures\security') -Filter *.docx | Sort-Object Name)
+$fixtures = @(Get-ChildItem -LiteralPath (Join-Path $testsRoot 'fixtures\security') -File |
+    Where-Object { $_.Extension -in '.docx', '.odt' } | Sort-Object Name)
 
 # The user's own update values, which this run must leave exactly as they
 # are: kind and value of each, or (none).

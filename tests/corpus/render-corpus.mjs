@@ -20,7 +20,7 @@ const inspect = path.resolve(argument("--inspect", path.join(repositoryRoot, "bu
 const out = path.resolve(argument("--out", path.join(repositoryRoot, "artifacts", "corpus")));
 const manifest = JSON.parse(readFileSync(path.join(repositoryRoot, "tests", "corpus", "manifest.json"), "utf8"));
 const cache = path.join(repositoryRoot, "tests", "corpus", "cache");
-const RENDERABLE = new Set(["docx", "docm", "dotx", "dotm"]);
+const RENDERABLE = new Set(["docx", "docm", "dotx", "dotm", "odt"]);
 mkdirSync(out, { recursive: true });
 
 const assets = stageAssets();

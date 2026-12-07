@@ -6,8 +6,9 @@
 #         (--trace-timing reports `rendered`, --exit-after-render quits).
 #   U-07  every security fixture: --smoke-test renders the ones the core
 #         accepts and exits 1 for the ones it rejects; no crash, no hang.
-#   U-08  the other kinds (.doc, encrypted, .odt, .rtf, a renamed .xlsx, an
-#         empty ZIP, text named .docx): --smoke-test exits 1, the fallback.
+#   U-08  the other kinds: OpenDocument text (.odt) renders (exit 0); .doc,
+#         encrypted, .rtf, a renamed .xlsx, an empty ZIP, and text named
+#         .docx exit 1, the fallback.
 #   bash tests/usage/test-macos-usage.sh build/macos/.../LeanDoc.app [OUT]
 set -uo pipefail
 
@@ -71,7 +72,7 @@ group = sys.argv[1]
 expected = json.load(open("tests/fixtures/expected.json", encoding="utf-8"))
 for path, data in sorted(expected.items()):
     if path.startswith(group + "/"):
-        ok = data["ok"] and data["kind"] in ("docx", "docm", "dotx", "dotm")
+        ok = data["ok"] and data["kind"] in ("docx", "docm", "dotx", "dotm", "odt")
         print(f"{path}\t{0 if ok else 1}")
 PY
 )

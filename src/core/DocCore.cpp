@@ -11,6 +11,7 @@
 
 #include "core/Cfb.h"
 #include "core/Failure.h"
+#include "core/Odt.h"
 #include "core/Word.h"
 #include "core/Xml.h"
 #include "core/Zip.h"
@@ -847,6 +848,42 @@ std::string MegabytesText(std::uint64_t bytes) {
     return std::to_string(bytes / (1024ull * 1024ull));
 }
 
+OpenResult OpenUnchecked(std::string_view bytes, const Limits& limits);
+
+// An .odt is read through the WordprocessingML package the core writes for
+// it (core/Odt.h), sanitized like any .docx. The report keeps the kind and
+// the source size, and adds what the conversion left out.
+void OpenOpenDocumentText(
+    ZipReader& zip,
+    const Limits& limits,
+    OpenResult& result,
+    Failure& failure) {
+    std::string package;
+    detail::FeatureTally tally;
+    if (!detail::ConvertOpenDocumentText(zip, limits, package, tally, failure)) {
+        return;
+    }
+    OpenResult converted = OpenUnchecked(package, limits);
+    package.clear();
+    package.shrink_to_fit();
+    if (!converted.ok) {
+        failure.Set(converted.errorCode.c_str(), std::move(converted.errorMessage));
+        return;
+    }
+    for (const FeatureCount& feature : converted.features) {
+        tally.Add(feature.feature, feature.count);
+    }
+    for (std::size_t index = 0; index < detail::kFeatureCount; ++index) {
+        if (tally.counts[index] > 0) {
+            result.features.push_back({static_cast<Feature>(index), tally.counts[index]});
+        }
+    }
+    result.sanitizedPackage = std::move(converted.sanitizedPackage);
+    result.outline = std::move(converted.outline);
+    result.properties = std::move(converted.properties);
+    result.equations = converted.equations;
+}
+
 OpenResult OpenUnchecked(std::string_view bytes, const Limits& limits) {
     OpenResult result;
     Failure failure;
@@ -876,6 +913,8 @@ OpenResult OpenUnchecked(std::string_view bytes, const Limits& limits) {
                     failure.Set(
                         "missing-main-part",
                         "This file does not contain a Word document part.");
+                } else if (kind == FileKind::Odt && zip.ValidateEntries(failure)) {
+                    OpenOpenDocumentText(zip, limits, result, failure);
                 } else if (IsRenderableKind(kind) && zip.ValidateEntries(failure)) {
                     PackageBuilder builder(zip, types, limits, result, failure);
                     builder.Run();
@@ -902,7 +941,7 @@ OpenResult OpenUnchecked(std::string_view bytes, const Limits& limits) {
 
 bool IsRenderableKind(FileKind kind) {
     return kind == FileKind::Docx || kind == FileKind::Dotx || kind == FileKind::Docm ||
-           kind == FileKind::Dotm;
+           kind == FileKind::Dotm || kind == FileKind::Odt;
 }
 
 const char* FileKindName(FileKind kind) {

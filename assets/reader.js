@@ -88,6 +88,9 @@
   var isMac = /Mac/.test(navigator.platform || "");
   var currentTheme = "system";
   var currentView = "page";
+  // The view the user chose (or the host saved). An OpenDocument file is
+  // shown in the reading view without changing it.
+  var userView = "page";
   var tabs = [];
   var activeTabId = null;
   var focusTabAfterRender = false;
@@ -348,7 +351,7 @@
   function updateShortcutTitles() {
     elements.openButton.title = shortcut(t("open.title"));
     elements.settingsButton.title = shortcut(t("settings.buttonTitle"));
-    elements.viewPage.title = shortcut(t("view.pageTitle"));
+    elements.viewPage.title = pageViewUnavailable() ? t("view.pageWordOnly") : shortcut(t("view.pageTitle"));
     elements.viewReading.title = shortcut(t("view.readingTitle"));
     elements.zoomIn.title = shortcut(t("zoom.inTitle"));
     elements.zoomOut.title = shortcut(t("zoom.outTitle"));
@@ -660,7 +663,7 @@
     elements.settingsZoomIn.disabled = !enabled;
     elements.settingsZoomOut.disabled = !enabled;
     elements.settingsPanel.querySelectorAll('input[name="settings-view"]').forEach(function (input) {
-      input.disabled = !enabled;
+      input.disabled = !enabled || (input.value === "page" && pageViewUnavailable());
     });
     if (enabled) {
       updateZoomLabel(effectiveZoom());
@@ -754,6 +757,7 @@
   function receiveEmpty(data) {
     clearDocument();
     current = null;
+    applyDocumentView();
     renderRecent(data.recent);
     setIdentity("", function () {
       return t("app.tagline");
@@ -777,6 +781,7 @@
       report: report,
       fallback: true
     };
+    applyDocumentView();
     var info = Wording.describeFallback(report, language);
     var fallback = current;
     setIdentity(fallback.fileName, notShown, fallback.displayPath);
@@ -924,6 +929,7 @@
       pages: 0,
       fallback: false
     };
+    applyDocumentView();
     var size = formatBytes(report.sourceBytes);
     setIdentity(current.fileName, function () {
       return (size ? size + " · " : "") + t("identity.opening");
@@ -5766,14 +5772,60 @@
 
   // Views and zoom
 
+  // The page view lays out Word's page geometry, which an OpenDocument
+  // file's package does not carry: such a file is shown in the reading view.
+  function pageViewUnavailable() {
+    return !!current && !current.fallback && !!current.report && current.report.kind === "odt";
+  }
+
+  // Sets the view for the document now in `current`, before it renders:
+  // the reading view for an OpenDocument file, the user's view otherwise.
+  function applyDocumentView() {
+    var next = pageViewUnavailable() ? "reading" : userView;
+    if (next !== currentView) {
+      currentView = next;
+      if (!displayed) {
+        root.dataset.view = next;
+      }
+    }
+    updateViewButtons();
+  }
+
   function updateViewButtons() {
+    var unavailable = pageViewUnavailable();
     elements.viewPage.setAttribute("aria-pressed", currentView === "page" ? "true" : "false");
     elements.viewReading.setAttribute("aria-pressed", currentView === "reading" ? "true" : "false");
+    if (unavailable) {
+      elements.viewPage.setAttribute("aria-disabled", "true");
+      elements.viewPage.title = t("view.pageWordOnly");
+    } else {
+      elements.viewPage.removeAttribute("aria-disabled");
+      elements.viewPage.title = shortcut(t("view.pageTitle"));
+    }
+    elements.settingsPanel.querySelectorAll('input[name="settings-view"]').forEach(function (input) {
+      if (input.value === "page") {
+        input.disabled = elements.viewReading.disabled || unavailable;
+        input.parentNode.title = unavailable ? t("view.pageWordOnly") : "";
+      }
+    });
     updateSettingsPanel();
   }
 
   function setView(view, fromUser) {
     var next = view === "reading" ? "reading" : "page";
+    if (pageViewUnavailable()) {
+      // An OpenDocument file stays in the reading view. A saved view the
+      // host sends applies to the next Word file; a click on the page
+      // control says why it does nothing.
+      if (!fromUser) {
+        userView = next;
+      } else if (next === "page") {
+        showStatus(t("view.pageWordOnly"), "info");
+      }
+      updateViewButtons();
+      return;
+    }
+    userView = next;
     if (next === currentView) {
       updateViewButtons();
       return;

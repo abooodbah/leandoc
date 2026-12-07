@@ -3,6 +3,7 @@
 
 #include "core/DocCore.h"
 #include "core/Links.h"
+#include "core/Odt.h"
 #include "core/Zip.h"
 
 #include <algorithm>
@@ -315,9 +316,12 @@ void TestFixtures(const fs::path& fixtures) {
         // The sanitized package reopens cleanly with the same text and outline.
         const core::OpenResult again = core::OpenDocumentBytes(result.sanitizedPackage);
         Expect(again.ok, label + ": sanitized package reopens");
+        // An OpenDocument file's package is the WordprocessingML the core
+        // wrote for it, so it reopens as a .docx.
         const core::FileKind plainKind =
             result.kind == core::FileKind::Docm   ? core::FileKind::Docx
             : result.kind == core::FileKind::Dotm ? core::FileKind::Dotx
+            : result.kind == core::FileKind::Odt  ? core::FileKind::Docx
                                                   : result.kind;
         Expect(again.kind == plainKind, label + ": sanitized kind is not macro-enabled");
         ExpectEqual(OutlineText(again), OutlineText(result), label + ": outline after reopen");
@@ -1041,8 +1045,10 @@ void TestClassification(const fs::path& fixtures) {
            "a bare OLE signature");
 
     Expect(core::IsRenderableKind(core::FileKind::Dotm) &&
-               !core::IsRenderableKind(core::FileKind::Odt),
-           "renderable kinds");
+               core::IsRenderableKind(core::FileKind::Odt) &&
+               !core::IsRenderableKind(core::FileKind::Rtf) &&
+               !core::IsRenderableKind(core::FileKind::LegacyDoc),
+           "renderable kinds: Word files and OpenDocument text");
     Expect(core::IsSupportedDocumentPath("a/B.DOCX") && core::IsSupportedDocumentPath("x.odt") &&
                !core::IsSupportedDocumentPath("x.xlsx") && !core::IsSupportedDocumentPath("docx"),
            "supported extensions");
@@ -1632,6 +1638,220 @@ void TestLinks() {
            "links over 8192 bytes are refused");
 }
 
+// ---------------------------------------------------------------------------
+// OpenDocument text: the core writes a WordprocessingML package for it and
+// runs that package through the same sanitizer as a .docx.
+
+const char kOdfDecls[] =
+    "xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.0\" "
+    "xmlns:style=\"urn:oasis:names:tc:opendocument:xmlns:style:1.0\" "
+    "xmlns:text=\"urn:oasis:names:tc:opendocument:xmlns:text:1.0\" "
+    "xmlns:table=\"urn:oasis:names:tc:opendocument:xmlns:table:1.0\" "
+    "xmlns:draw=\"urn:oasis:names:tc:opendocument:xmlns:drawing:1.0\" "
+    "xmlns:fo=\"urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0\" "
+    "xmlns:xlink=\"http://www.w3.org/1999/xlink\" "
+    "xmlns:svg=\"urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0\"";
+
+std::string OdtContent(const std::string& body, const std::string& automaticStyles = "") {
+    return std::string("<?xml version=\"1.0\" encoding=\"UTF-8\"?><office:document-content ") +
+           kOdfDecls + " office:version=\"1.3\"><office:automatic-styles>" + automaticStyles +
+           "</office:automatic-styles><office:body><office:text>" + body +
+           "</office:text></office:body></office:document-content>";
+}
+
+std::vector<TestEntry> OdtEntries(const std::string& content) {
+    return {{"mimetype", "application/vnd.oasis.opendocument.text"},
+            {"content.xml", content, true}};
+}
+
+std::string PartOf(const core::OpenResult& result, const std::string& name) {
+    const auto parts = Unzip(result.sanitizedPackage);
+    const auto found = parts.find(name);
+    return found == parts.end() ? std::string() : found->second;
+}
+
+void TestOpenDocument(const fs::path& fixtures) {
+    const core::OpenResult text = core::OpenDocumentFile(fixtures / "kinds" / "opendocument.odt");
+    Expect(text.ok && text.kind == core::FileKind::Odt, "odt: opens as OpenDocument text");
+    const std::string document = PartOf(text, "word/document.xml");
+    Expect(Contains(document, "<w:b/>"), "odt: a bold span becomes a bold run");
+    Expect(Contains(document, "<w:i/>"), "odt: an italic span becomes an italic run");
+    Expect(Contains(document, "<w:u w:val=\"single\"/>"), "odt: an underlined span is underlined");
+    Expect(Count(document, "<w:b/>") == 2,
+           "odt: a span in a named style from styles.xml is bold too");
+    Expect(Contains(document, "<w:jc w:val=\"center\"/>"), "odt: a centered paragraph is centered");
+    Expect(Count(document, "<w:numPr>") == 5, "odt: five list items carry numbering");
+    Expect(Contains(document, "<w:ilvl w:val=\"1\"/>"), "odt: the nested item is on level 2");
+    Expect(Contains(document, "<w:tbl>"), "odt: the table is a table");
+    Expect(Contains(document, "<w:gridSpan w:val=\"2\"/>"), "odt: the spanned cell spans two columns");
+    Expect(Contains(document, "<w:tblHeader/>"), "odt: the header row repeats");
+    Expect(Contains(document, "<wp:extent cx=\"720000\" cy=\"360000\"/>"),
+           "odt: the picture keeps its 2 cm by 1 cm size");
+    Expect(Contains(document, "<w:hyperlink r:id="), "odt: the link is a hyperlink");
+    Expect(Contains(document, "<w:footnoteReference w:id=\"1\"/>"), "odt: the footnote is referenced");
+    Expect(Contains(document, "<w:tab/>") && Contains(document, "<w:br/>"),
+           "odt: tabs and line breaks are kept");
+    const std::string rels = PartOf(text, "word/_rels/document.xml.rels");
+    Expect(Contains(rels, "Target=\"https://example.com/\" TargetMode=\"External\""),
+           "odt: the web link is kept as an external hyperlink");
+    Expect(Contains(rels, "media/image1.png"), "odt: the picture is in the package");
+    Expect(!PartOf(text, "word/media/image1.png").empty(), "odt: the picture's bytes are copied");
+    Expect(Contains(PartOf(text, "word/footnotes.xml"), "The footnote text."),
+           "odt: the footnote text is in the footnotes part");
+    const std::string numbering = PartOf(text, "word/numbering.xml");
+    Expect(Contains(numbering, "<w:numFmt w:val=\"bullet\"/>") &&
+               Contains(numbering, "<w:numFmt w:val=\"decimal\"/>") &&
+               Contains(numbering, "<w:lvlText w:val=\"%1.\"/>"),
+           "odt: bullet and numbered lists keep their kind and suffix");
+    Expect(Contains(PartOf(text, "word/styles.xml"), "<w:outlineLvl w:val=\"1\"/>"),
+           "odt: heading styles carry outline levels");
+    ExpectEqual(text.properties.title, "OpenDocument sample", "odt: the title comes from meta.xml");
+    ExpectEqual(text.properties.creator, "LeanDoc tests", "odt: the creator comes from meta.xml");
+
+    const core::OpenResult unsafe = core::OpenDocumentFile(fixtures / "security" / "odt-unsafe.odt");
+    Expect(unsafe.ok && unsafe.kind == core::FileKind::Odt, "odt: the unsafe file opens");
+    const auto unsafeParts = Unzip(unsafe.sanitizedPackage);
+    for (const auto& [name, data] : unsafeParts) {
+        for (const char* banned : {"Deleted words", "not shown", "tracker.png", "vnd.sun.star",
+                                   "passwd", "javascript", "Shell(", "Object 1", "private",
+                                   "Basic"}) {
+            Expect(!Contains(data, banned) && !Contains(name, banned),
+                   std::string("odt: ") + name + " has no " + banned);
+        }
+    }
+    Expect(Contains(PartOf(unsafe, "word/_rels/document.xml.rels"), "https://example.com/safe"),
+           "odt: the web link next to refused links is kept");
+    Expect(unsafeParts.size() <= 6, "odt: the unsafe file's package has only generated parts");
+
+    // The converter refuses unsafe link targets itself; it does not rely on
+    // the .docx sanitizer that runs after it.
+    {
+        const core::Limits limits;
+        core::detail::ZipReader zip(limits);
+        core::detail::Failure failure;
+        const std::string bytes = ReadFile(fixtures / "security" / "odt-unsafe.odt");
+        std::string package;
+        core::detail::FeatureTally tally;
+        Expect(zip.Open(bytes, failure) && zip.ValidateEntries(failure) &&
+                   core::detail::ConvertOpenDocumentText(zip, limits, package, tally, failure),
+               "odt: the converter writes a package for the unsafe file");
+        for (const auto& [name, data] : Unzip(package)) {
+            for (const char* banned : {"javascript", "passwd", "tracker.png", "private"}) {
+                Expect(!Contains(data, banned),
+                       std::string("odt: the converter's ") + name + " has no " + banned);
+            }
+        }
+    }
+
+    // The hardened XML path applies to OpenDocument parts.
+    const std::string doctype = "<?xml version=\"1.0\"?><!DOCTYPE x [<!ENTITY e \"boom\">]>" +
+                                OdtContent("<text:p>&e;</text:p>").substr(21);
+    const core::OpenResult dtd = OpenEntries(OdtEntries(doctype));
+    ExpectEqual(dtd.errorCode, "xml-doctype", "odt: a DOCTYPE in content.xml is refused");
+    Expect(dtd.kind == core::FileKind::Odt && dtd.sanitizedPackage.empty(),
+           "odt: a refused file keeps its kind and has no package");
+    auto withStyles = OdtEntries(OdtContent("<text:p>Body</text:p>"));
+    withStyles.push_back({"styles.xml", "<?xml version=\"1.0\"?><!DOCTYPE s><s/>"});
+    ExpectEqual(OpenEntries(withStyles).errorCode, "xml-doctype",
+                "odt: a DOCTYPE in styles.xml is refused");
+
+    // The archive checks of a .docx apply to an .odt before it is converted.
+    auto unsafeName = OdtEntries(OdtContent("<text:p>Body</text:p>"));
+    unsafeName.push_back({"Pictures/../x.png", "png"});
+    ExpectEqual(OpenEntries(unsafeName).errorCode, "unsafe-entry-name", "odt: an unsafe entry name is refused");
+    auto duplicate = OdtEntries(OdtContent("<text:p>Body</text:p>"));
+    duplicate.push_back({"Content.XML", OdtContent("<text:p>Other</text:p>")});
+    ExpectEqual(OpenEntries(duplicate).errorCode, "duplicate-entry", "odt: a duplicate entry is refused");
+    std::string deep;
+    for (int index = 0; index < 300; ++index) deep += "<text:span>";
+    for (int index = 0; index < 300; ++index) deep += "</text:span>";
+    ExpectEqual(OpenEntries(OdtEntries(OdtContent("<text:p>" + deep + "</text:p>"))).errorCode,
+                "xml-too-deep", "odt: nesting deeper than the limit is refused");
+    ExpectEqual(OpenEntries(OdtEntries(OdtContent("<text:p>Unclosed"))).errorCode,
+                "xml-malformed", "odt: malformed content.xml is refused");
+
+    // A password-protected file names its encrypted parts in the manifest.
+    auto encrypted = OdtEntries("\x01\x02 encrypted bytes");
+    encrypted.push_back(
+        {"META-INF/manifest.xml",
+         "<?xml version=\"1.0\"?><manifest:manifest xmlns:manifest=\"urn:oasis:names:tc:"
+         "opendocument:xmlns:manifest:1.0\"><manifest:file-entry manifest:full-path=\"content.xml\" "
+         "manifest:media-type=\"text/xml\"><manifest:encryption-data manifest:checksum-type=\"SHA1/1K\" "
+         "manifest:checksum=\"AAAA\"/></manifest:file-entry></manifest:manifest>"});
+    ExpectEqual(OpenEntries(encrypted).errorCode, "encrypted-entry",
+                "odt: a password-protected file is refused as encrypted");
+
+    // Pictures: only package entries of an allowed type are copied.
+    const std::string frame =
+        "<draw:frame svg:width=\"1in\" svg:height=\"0.5in\"><draw:image xlink:href=\"";
+    auto pictures = OdtEntries(OdtContent(
+        "<text:p>" + frame + "Pictures/a.png\"/></draw:frame>" + frame +
+        "../outside.png\"/></draw:frame>" + frame + "Pictures/b.svg\"/></draw:frame>" + frame +
+        "Pictures/missing.png\"/></draw:frame>" + frame + "/Pictures/a.png\"/></draw:frame></text:p>"));
+    pictures.push_back({"Pictures/a.png", "\x89PNG\r\n\x1a\n" + std::string(24, '\0')});
+    pictures.push_back({"Pictures/b.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\"/>"});
+    const core::OpenResult pictured = OpenEntries(pictures);
+    Expect(pictured.ok, "odt: a file with odd picture references opens");
+    const std::string pictureDocument = PartOf(pictured, "word/document.xml");
+    Expect(Count(pictureDocument, "<w:drawing>") == 1, "odt: only the package PNG is drawn");
+    Expect(Contains(pictureDocument, "<wp:extent cx=\"914400\" cy=\"457200\"/>"),
+           "odt: inches convert to EMU");
+    for (const auto& [name, data] : Unzip(pictured.sanitizedPackage)) {
+        Expect(!Contains(name, ".svg") && !Contains(name, "outside"),
+               "odt: no " + name + " in the package");
+    }
+
+    // Repeated rows and columns are bounded.
+    const core::OpenResult repeated = OpenEntries(OdtEntries(OdtContent(
+        "<table:table><table:table-column table:number-columns-repeated=\"100000\"/>"
+        "<table:table-row table:number-rows-repeated=\"1000000\"><table:table-cell "
+        "table:number-columns-repeated=\"100000\"><text:p>x</text:p></table:table-cell>"
+        "</table:table-row></table:table>")));
+    Expect(repeated.ok, "odt: a table with huge repeat counts opens");
+    Expect(repeated.sanitizedPackage.size() < 4u * 1024u * 1024u,
+           "odt: huge repeat counts are capped (package " +
+               std::to_string(repeated.sanitizedPackage.size()) + " bytes)");
+
+    // No content.xml or no body: an empty document.
+    const core::OpenResult empty = OpenEntries({{"mimetype", "application/vnd.oasis.opendocument.text"}});
+    Expect(empty.ok && empty.kind == core::FileKind::Odt && !empty.sanitizedPackage.empty(),
+           "odt: a file without content.xml is an empty document");
+
+    // A hidden section stays hidden.
+    const core::OpenResult hidden = OpenEntries(OdtEntries(OdtContent(
+        "<text:section text:name=\"S\" text:display=\"none\"><text:p>Hidden words</text:p>"
+        "</text:section><text:p>Shown words</text:p>")));
+    ExpectEqual(PackageBodyText(hidden.sanitizedPackage), "Shown words",
+                "odt: a hidden section is not shown");
+
+    // Column widths come from the column styles; without them the table
+    // takes the full width.
+    const std::string sized = PartOf(OpenEntries(OdtEntries(OdtContent(
+        "<table:table table:style-name=\"T\"><table:table-column table:style-name=\"C\" "
+        "table:number-columns-repeated=\"2\"/><table:table-row><table:table-cell><text:p>a</text:p>"
+        "</table:table-cell><table:table-cell><text:p>b</text:p></table:table-cell></table:table-row>"
+        "</table:table>",
+        "<style:style style:name=\"T\" style:family=\"table\"><style:table-properties "
+        "style:width=\"4in\"/></style:style><style:style style:name=\"C\" style:family=\"table-column\">"
+        "<style:table-column-properties style:column-width=\"2in\"/></style:style>"))),
+        "word/document.xml");
+    Expect(Count(sized, "<w:gridCol w:w=\"2880\"/>") == 2 &&
+               Contains(sized, "<w:tblW w:w=\"5760\" w:type=\"dxa\"/>"),
+           "odt: table and column widths are kept in twips");
+    Expect(Contains(PartOf(text, "word/document.xml"), "<w:tblW w:w=\"5000\" w:type=\"pct\"/>"),
+           "odt: a table without widths takes the full width");
+
+    // Headings deeper than level 9 and paragraph styles resolve without loops.
+    const core::OpenResult headings = OpenEntries(OdtEntries(OdtContent(
+        "<text:h text:outline-level=\"12\">Deep</text:h><text:h>Plain heading</text:h>"
+        "<text:p text:style-name=\"A\">Looped style</text:p>",
+        "<style:style style:name=\"A\" style:family=\"paragraph\" style:parent-style-name=\"B\"/>"
+        "<style:style style:name=\"B\" style:family=\"paragraph\" style:parent-style-name=\"A\"/>")));
+    Expect(headings.ok, "odt: a style loop does not stop the file");
+    ExpectEqual(OutlineText(headings), "9|0|Deep\n1|1|Plain heading",
+                "odt: heading levels are clamped to 1..9 and default to 1");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -1653,6 +1873,7 @@ int main(int argc, char** argv) {
     TestLinks();
     TestChartFrames();
     TestClassification(fixtures);
+    TestOpenDocument(fixtures);
     TestPerformance(fixtures);
     std::cout << checks - failures << " of " << checks << " checks passed\n";
     return failures == 0 ? 0 : 1;
