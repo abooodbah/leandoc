@@ -1754,6 +1754,14 @@ void TestOpenDocument(const fs::path& fixtures) {
     withStyles.push_back({"styles.xml", "<?xml version=\"1.0\"?><!DOCTYPE s><s/>"});
     ExpectEqual(OpenEntries(withStyles).errorCode, "xml-doctype",
                 "odt: a DOCTYPE in styles.xml is refused");
+
+    // The archive checks of a .docx apply to an .odt before it is converted.
+    auto unsafeName = OdtEntries(OdtContent("<text:p>Body</text:p>"));
+    unsafeName.push_back({"Pictures/../x.png", "png"});
+    ExpectEqual(OpenEntries(unsafeName).errorCode, "unsafe-entry-name", "odt: an unsafe entry name is refused");
+    auto duplicate = OdtEntries(OdtContent("<text:p>Body</text:p>"));
+    duplicate.push_back({"Content.XML", OdtContent("<text:p>Other</text:p>")});
+    ExpectEqual(OpenEntries(duplicate).errorCode, "duplicate-entry", "odt: a duplicate entry is refused");
     std::string deep;
     for (int index = 0; index < 300; ++index) deep += "<text:span>";
     for (int index = 0; index < 300; ++index) deep += "</text:span>";
