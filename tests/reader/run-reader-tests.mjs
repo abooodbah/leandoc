@@ -978,6 +978,76 @@ describe("page colour", () => {
   });
 });
 
+// Two links at the foot of Settings (SET-02): the source and issues on GitHub,
+// and the other Lean apps. The page posts each one to the host, which opens it
+// in the system browser through the same rule as a link in a document
+// (src/core/Links.h). They show with or without a document and in every
+// edition, the Store's included.
+const SETTINGS_LINKS = [
+  ["#settingsSourceLink", "Source and issues", "https://github.com/abooodbah/leandoc"],
+  ["#settingsOtherAppsLink", "Other Lean apps", "https://abooodbah.github.io/"]
+];
+
+describe("links in Settings (SET-02)", () => {
+  test("Source and issues and Other Lean apps open through the host, with no document open", async () => {
+    // A Store host: no update check and no default app button.
+    await withHost({ version: "0.9.0" }, async (host) => {
+      const start = host.page.url();
+      await host.page.click("#settingsButton");
+      await host.page.waitForSelector("#settingsPanel:not([hidden])");
+      for (const [selector, text, href] of SETTINGS_LINKS) {
+        assert.equal(await host.page.isVisible(selector), true, `${text} is shown`);
+        assert.equal((await host.page.textContent(selector)).trim(), text);
+        assert.equal(await host.page.getAttribute(selector, "href"), href);
+        const posted = host.waitFor((message) => message.type === "link" && message.href === href);
+        await host.page.click(selector);
+        assert.deepEqual(await posted, { type: "link", href }, `${text} is posted to the host`);
+        assert.equal(host.page.url(), start, "the reader page does not navigate");
+      }
+      // The keyboard opens them too.
+      const [selector, , href] = SETTINGS_LINKS[1];
+      await host.page.focus(selector);
+      const keyed = host.waitFor((message) => message.type === "link" && message.href === href);
+      await host.page.keyboard.press("Enter");
+      assert.deepEqual(await keyed, { type: "link", href });
+      assert.equal(host.ofType("link").length, 3, "one message per activation");
+      assert.equal(await host.page.isVisible("#settingsPanel"), true, "the panel stays open");
+      // The links sit with the panel's other notes: same size and colour role.
+      const style = await host.page.evaluate(() => {
+        const link = getComputedStyle(document.getElementById("settingsSourceLink"));
+        const note = getComputedStyle(document.getElementById("settingsVersion"));
+        return { linkSize: link.fontSize, noteSize: note.fontSize };
+      });
+      assert.equal(style.linkSize, style.noteSize);
+    });
+  });
+
+  test("the links are shown with a document open", async () => {
+    await withHost({ updateCheck: { available: true, enabled: false }, defaultApp: { available: true } }, async (host) => {
+      await openFixture(host, "headings.docx");
+      await host.page.click("#settingsButton");
+      await host.page.waitForSelector("#settingsPanel:not([hidden])");
+      for (const [selector, text] of SETTINGS_LINKS) {
+        assert.equal(await host.page.isVisible(selector), true, `${text} is shown`);
+      }
+    });
+  });
+
+  test("the link names are in Japanese and Chinese too", async () => {
+    for (const language of ["ja", "zh-CN"]) {
+      await withHost({ language, systemLanguage: language }, async (host) => {
+        await host.page.click("#settingsButton");
+        await host.page.waitForSelector("#settingsPanel:not([hidden])");
+        for (const [selector, text, href] of SETTINGS_LINKS) {
+          const shown = (await host.page.textContent(selector)).trim();
+          assert.ok(shown.length > 0 && shown !== text, `${language}: ${shown}`);
+          assert.equal(await host.page.getAttribute(selector, "href"), href, "the address is the same");
+        }
+      });
+    }
+  });
+});
+
 // The version and the optional update check (docs/update-check.md). The
 // reader only shows what the host found and posts the user's choices; the
 // host makes the request and opens the release page.

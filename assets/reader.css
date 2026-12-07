@@ -854,6 +854,23 @@ body {
   line-height: 1.45;
 }
 
+.settings-links {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  margin: var(--space-5) 0 0;
+  font-size: 12px;
+}
+
+.settings-link {
+  color: var(--link);
+}
+
+.settings-links + .settings-version {
+  margin-top: var(--space-3);
+}
+
 .settings-version {
   margin: var(--space-5) 0 0;
   color: var(--text-secondary);
