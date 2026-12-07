@@ -109,6 +109,17 @@ Decisions taken here (the owner can change them):
   `$XDG_CONFIG_HOME/leandoc/settings.ini` group `[Reader]`, macOS
   `NSUserDefaults` (`LeanDocTheme`, `LeanDocPageColor`).
 
+## LeanDoc 0.6.0
+
+- The 0.6.0 version bump: OpenDocument text in the reading view (#73), the
+  Source and issues and Other Lean apps links in Settings (#74), and the
+  Linux AppImage (#68); a minor release, since it adds features. Then the
+  release tag, the Store package workflow for the tag, and the post-release
+  pull request.
+- Decisions: `.ott` templates are not accepted (four more registration
+  edits) and `.fodt` is skipped. The Android app carries its own copy of the
+  core and does not open `.odt` yet.
+
 ## LeanDoc 0.5.0
 
 - The 0.5.0 version bump: every equation drawn (#63), the version in Settings

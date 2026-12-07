@@ -3,10 +3,19 @@
 All notable LeanDoc changes are recorded here. The project follows semantic
 versioning.
 
-## [Unreleased]
+## [0.6.0] - 2026-12-07
 
 ### Added
 
+- OpenDocument text (`.odt`) opens in the reading view: headings,
+  paragraphs, bold, italic, underline, lists, tables, embedded pictures,
+  links, and footnotes. The core turns the file into a Word package that
+  goes through the same cleaning as a `.docx`. Macros and scripts never
+  run, and nothing the file points to is fetched; the bar above the page
+  names what is left out. Page view is for Word files, and the page view
+  control says so for an `.odt`.
+- Settings link to "Source and issues" (the GitHub repository) and "Other
+  Lean apps". Both open in the system browser.
 - A Linux AppImage, `LeanDoc-vX-linux-x86_64.AppImage`, with a `.sha256`
   and a build provenance attestation, made from the same build as the
   `.deb`. It holds LeanDoc only and uses the system's GTK 4 and WebKitGTK
