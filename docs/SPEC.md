@@ -91,6 +91,11 @@ security-relevant happens in native code before the reader sees a byte.
   `{\rtf` (RTF). A ZIP is OOXML Word only if `[Content_Types].xml` names a
   main document part with one of the four Word content types. ODT is a ZIP
   whose `mimetype` entry is `application/vnd.oasis.opendocument.text`.
+- An ODT is converted in the core (`src/core/Odt.cpp`) to a WordprocessingML
+  package that goes through the same sanitizer as a `.docx`. It opens in the
+  reading view only; the page-view control says page view is for Word files.
+  Macros, scripts, embedded objects, and anything outside the archive are
+  counted and never run or fetched.
 
 ### 3.2 ZIP safety
 
@@ -221,7 +226,7 @@ Below it the tab strip (hidden for one tab) and the fidelity bar.
   count, Enter / Shift+Enter, F3, and Escape. Searching reading view and page
   view gives the same count.
 - **Copy:** native selection copy, plus Ctrl+Shift+C to copy all text.
-- **Fallback page** for `legacy-doc`, `encrypted-ooxml`, `rtf`, `odt`,
+- **Fallback page** for `legacy-doc`, `encrypted-ooxml`, `rtf`,
   `not-a-document`, and every core error: one sentence on what the file is and
   why LeanDoc does not show it, and the open-in-editor action.
 - **Empty state:** "Read Word documents without opening an office suite." with

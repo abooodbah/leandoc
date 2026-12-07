@@ -1788,6 +1788,30 @@ void TestOpenDocument(const fs::path& fixtures) {
     Expect(empty.ok && empty.kind == core::FileKind::Odt && !empty.sanitizedPackage.empty(),
            "odt: a file without content.xml is an empty document");
 
+    // A hidden section stays hidden.
+    const core::OpenResult hidden = OpenEntries(OdtEntries(OdtContent(
+        "<text:section text:name=\"S\" text:display=\"none\"><text:p>Hidden words</text:p>"
+        "</text:section><text:p>Shown words</text:p>")));
+    ExpectEqual(PackageBodyText(hidden.sanitizedPackage), "Shown words",
+                "odt: a hidden section is not shown");
+
+    // Column widths come from the column styles; without them the table
+    // takes the full width.
+    const std::string sized = PartOf(OpenEntries(OdtEntries(OdtContent(
+        "<table:table table:style-name=\"T\"><table:table-column table:style-name=\"C\" "
+        "table:number-columns-repeated=\"2\"/><table:table-row><table:table-cell><text:p>a</text:p>"
+        "</table:table-cell><table:table-cell><text:p>b</text:p></table:table-cell></table:table-row>"
+        "</table:table>",
+        "<style:style style:name=\"T\" style:family=\"table\"><style:table-properties "
+        "style:width=\"4in\"/></style:style><style:style style:name=\"C\" style:family=\"table-column\">"
+        "<style:table-column-properties style:column-width=\"2in\"/></style:style>"))),
+        "word/document.xml");
+    Expect(Count(sized, "<w:gridCol w:w=\"2880\"/>") == 2 &&
+               Contains(sized, "<w:tblW w:w=\"5760\" w:type=\"dxa\"/>"),
+           "odt: table and column widths are kept in twips");
+    Expect(Contains(PartOf(text, "word/document.xml"), "<w:tblW w:w=\"5000\" w:type=\"pct\"/>"),
+           "odt: a table without widths takes the full width");
+
     // Headings deeper than level 9 and paragraph styles resolve without loops.
     const core::OpenResult headings = OpenEntries(OdtEntries(OdtContent(
         "<text:h text:outline-level=\"12\">Deep</text:h><text:h>Plain heading</text:h>"

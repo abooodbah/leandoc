@@ -23,6 +23,7 @@ set(LEANDOC_CORE_SOURCES
   Cfb.cpp
   DocCore.cpp
   Links.cpp
+  Odt.cpp
   Word.cpp
   Xml.cpp
   Zip.cpp)

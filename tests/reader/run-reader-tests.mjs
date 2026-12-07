@@ -538,7 +538,9 @@ describe("OpenDocument text in the reading view (ODT-01)", () => {
       assert.equal(await host.page.locator("#docBody section.docx > header").count(), 0, "no page headers");
       assert.deepEqual(host.ofType("setView"), [], "the saved view is not changed");
 
-      await host.page.click("#viewPage");
+      // aria-disabled keeps the control focusable and clickable; Playwright
+      // treats it as disabled, so the click is forced.
+      await host.page.click("#viewPage", { force: true });
       assert.equal(await host.page.textContent("#statusToast"), PAGE_VIEW_WORD_ONLY, "a click says why");
       await host.page.locator("#docScroller").focus();
       await host.page.keyboard.press("Control+Shift+V");

@@ -776,7 +776,7 @@ def odt_package(body, automatic_styles="", scripts="", styles="", title="", extr
                 'xmlns:manifest:1.0" manifest:version="1.3">'
                 f'<manifest:file-entry manifest:full-path="/" manifest:media-type="{ODT_MIME}"/>' +
                 "".join(f'<manifest:file-entry manifest:full-path="{xml_escape(name)}" '
-                        f'manifest:media-type="{media}"/>' for name, media in files) +
+                        f'manifest:media-type="{xml_escape(media)}"/>' for name, media in files) +
                 '</manifest:manifest>')
     entries = [("mimetype", ODT_MIME, {"method": zipfile.ZIP_STORED}),
                ("content.xml", content), ("styles.xml", styles_xml), ("meta.xml", meta)]

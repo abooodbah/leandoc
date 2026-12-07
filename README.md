@@ -171,10 +171,10 @@ window, and a later launch hands its files to that window.
 
 The optional per-user installer adds LeanDoc to the Start menu, to Open With,
 and to Default Apps for `.docx`, `.dotx`, `.docm`, `.dotm`, `.doc`, `.rtf`, and
-`.odt`. LeanDoc shows the first four as pages; `.doc`, `.rtf`, and `.odt` open to
-a page with the button to your editor. It makes LeanDoc the default only for a
-type that has no default app yet. It never changes a default you or your
-organisation already chose. In the installed copy (and the Store edition),
+`.odt`. LeanDoc shows the first four as pages and `.odt` in the reading view;
+`.doc` and `.rtf` open to a page with the button to your editor. It makes
+LeanDoc the default only for a type that has no default app yet. It never
+changes a default you or your organisation already chose. In the installed copy (and the Store edition),
 Settings holds a button, "Make LeanDoc the default for Word documents", that
 opens the Default Apps page of Windows Settings at LeanDoc, where you choose;
 LeanDoc does not change the default itself. A portable, Scoop, or Chocolatey
@@ -279,7 +279,12 @@ close it and apply nothing. It appears in one launch only, answered or not,
 never covers the document or takes the focus, and the Store edition asks
 only the second question. With nothing to ask, it does not appear.
 
-`.doc`, password-protected documents, `.rtf`, `.odt`, and files that are not
+OpenDocument text (`.odt`) opens in the reading view: headings, paragraphs,
+bold, italic, underline, lists, tables, embedded pictures, links, and
+footnotes. Page view is for Word files. Macros and scripts never run, and
+nothing the file points to is fetched.
+
+`.doc`, password-protected documents, `.rtf`, and files that are not
 Word documents get a plain page that says what the file is, with the
 open-in-editor button.
 

@@ -38,7 +38,7 @@ session, and the Windows and macOS subsets run in CI.
 | U-05 | Reader with Word | Find a phrase, step through matches, switch to reading view, find again | same match count in both views; Escape clears |
 | U-06 | Reader with Word | Jump through a long report with the navigation pane | every heading lands at the right paragraph; current section highlights while scrolling |
 | U-07 | Untrusted attachment | Open each security fixture | fidelity bar names the risk; nothing is fetched or run; no dialog appears |
-| U-08 | Untrusted attachment | Open a `.doc`, an encrypted file, an `.odt`, a renamed `.xlsx`, a 0-byte file | the right fallback page, with the open-in-editor action, never a blank window or crash |
+| U-08 | Untrusted attachment | Open a `.doc`, an encrypted file, a renamed `.xlsx`, a 0-byte file, and an `.odt` | the right fallback page, with the open-in-editor action, never a blank window or crash; the `.odt` opens in the reading view and the page control says page view is for Word files |
 | U-09 | Arabic reader | Open the Arabic fixtures and a mixed Arabic and English report | text right-aligned, lists and tables mirrored, find works on Arabic words, outline shows Arabic headings, file name not reversed |
 | U-10 | Everyone | Drag a file onto the window; drop an unsupported file | supported opens in a tab; unsupported shows a status message and never navigates |
 | U-11 | Everyone | Edit the open file in another program and save | LeanDoc reloads and keeps the reading position |

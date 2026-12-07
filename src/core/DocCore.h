@@ -109,8 +109,9 @@ struct DocumentProperties {
 
 struct OpenResult {
     // True when the core read the file without an error. Recognised kinds the
-    // reader does not render (legacy-doc, encrypted-ooxml, rtf, odt) are ok
-    // with an empty package; not-a-document is never ok.
+    // reader does not render (legacy-doc, encrypted-ooxml, rtf) are ok
+    // with an empty package; not-a-document is never ok. An odt is converted
+    // to a WordprocessingML package and sanitized like a docx.
     bool ok = false;
     // Stable error code for hosts and tests: "too-large", "not-a-zip",
     // "corrupt-zip", "too-many-entries", "part-too-large",
