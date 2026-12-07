@@ -307,7 +307,7 @@ for (const slug of taskPages) {
 // platform table: GitHub's byte counts for the release assets in decimal
 // megabytes, rounded to one decimal place.
 
-for (const label of ["Windows ZIP, 1.1 MB", "Linux .deb, 0.7 MB", "macOS preview ZIP, 0.9 MB"]) {
+for (const label of ["Windows ZIP, SIZE_WIN MB", "Linux .deb, SIZE_DEB MB", "Linux AppImage, SIZE_APPIMAGE MB", "macOS preview ZIP, SIZE_MAC MB"]) {
   const count = html.split(label).length - 1;
   if (count !== 2) fail(`the hero buttons and the platform table must each show "${label}"; found ${count}`);
 }
