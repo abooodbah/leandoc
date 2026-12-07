@@ -443,6 +443,7 @@ SECURITY_RENDERS = {
     "embedded-fonts.docx": "embedded fonts (system fonts used)",
     "hyperlinks.docx": None,
     "svg-image.docx": None,
+    "odt-unsafe.odt": "macros (not run)",
 }
 
 
@@ -469,7 +470,7 @@ def u07(ctx):
                 ctx.shot(app, f"U-07-{path.stem}")
             check(state["offOrigin"] == 0, f"{path.name}: nothing fetched outside the app")
             check(len(windows_of(app)) == 1, f"{path.name}: no dialog")
-            if expected["ok"] and expected["kind"] in ("docx", "docm"):
+            if expected["ok"] and expected["kind"] in ("docx", "docm", "odt"):
                 check(state["state"] == "ready", f"{path.name}: renders ({state})")
                 phrase = SECURITY_RENDERS.get(path.name)
                 if phrase:
