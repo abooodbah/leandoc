@@ -3,6 +3,7 @@
 
 #include "core/DocCore.h"
 #include "core/Links.h"
+#include "core/Odt.h"
 #include "core/Zip.h"
 
 #include <algorithm>
@@ -1721,6 +1722,26 @@ void TestOpenDocument(const fs::path& fixtures) {
     Expect(Contains(PartOf(unsafe, "word/_rels/document.xml.rels"), "https://example.com/safe"),
            "odt: the web link next to refused links is kept");
     Expect(unsafeParts.size() <= 6, "odt: the unsafe file's package has only generated parts");
+
+    // The converter refuses unsafe link targets itself; it does not rely on
+    // the .docx sanitizer that runs after it.
+    {
+        const core::Limits limits;
+        core::detail::ZipReader zip(limits);
+        core::detail::Failure failure;
+        const std::string bytes = ReadFile(fixtures / "security" / "odt-unsafe.odt");
+        std::string package;
+        core::detail::FeatureTally tally;
+        Expect(zip.Open(bytes, failure) && zip.ValidateEntries(failure) &&
+                   core::detail::ConvertOpenDocumentText(zip, limits, package, tally, failure),
+               "odt: the converter writes a package for the unsafe file");
+        for (const auto& [name, data] : Unzip(package)) {
+            for (const char* banned : {"javascript", "passwd", "tracker.png", "private"}) {
+                Expect(!Contains(data, banned),
+                       std::string("odt: the converter's ") + name + " has no " + banned);
+            }
+        }
+    }
 
     // The hardened XML path applies to OpenDocument parts.
     const std::string doctype = "<?xml version=\"1.0\"?><!DOCTYPE x [<!ENTITY e \"boom\">]>" +
