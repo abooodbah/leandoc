@@ -5,7 +5,7 @@
 [execution plan](EXECUTION_PLAN.md)) and published from `main`; the Linux
 session, GitHub Actions runners for Windows, macOS, and Linux, and the reader
 in headless Chromium<br>
-**Current public release:** LeanDoc 0.6.0
+**Current public release:** LeanDoc 0.6.1
 
 This page records the result of every ID in the [test plan](TEST_PLAN.md),
 with the evidence rules of [ACCEPTANCE.md](ACCEPTANCE.md). The defects found
@@ -13,6 +13,37 @@ and how each was fixed are in the [test report](TEST_REPORT.md). Every
 figure below is a test-gate figure from a cloud session or a CI runner. None
 of them is a product claim: published figures come only from the owner's
 laptop run of `tests/owner/`.
+
+## v0.6.1 publication
+
+LeanDoc 0.6.1, a patch release, is published on
+[GitHub Releases](https://github.com/abooodbah/leandoc/releases/tag/v0.6.1).
+On macOS the document window now opens at the size and position it was left
+at, on the same display (#77, fixing #76). The new window placement code
+(`src/core/WindowFrame.h`) is used only by the macOS host. The reader and the
+Windows and Linux hosts did not change, and the installer changed only its
+fallback version number. The annotated tag `v0.6.1` is on
+`11a8b753465331ef2e6caaa77701c43bc5905c5c`, the merge commit of #78, created
+by "Tag a release"
+([run 48319208012](https://github.com/abooodbah/leandoc/actions/runs/48319208012)).
+Tag build
+[run 48319252829](https://github.com/abooodbah/leandoc/actions/runs/48319252829)
+published the release.
+`gh attestation verify <file> --repo abooodbah/leandoc` succeeded for the
+release assets. No Store package was built for 0.6.1: the Store keeps 0.6.0,
+because 0.6.1 changes only macOS.
+
+| Asset | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `LeanDoc-v0.6.1-windows-x64.zip` | 1,194,992 | `ca16d2524492d7eed54220db674e5a8dcfb2983a795bd2cc49e6e4d61cef5999` |
+| `LeanDoc-v0.6.1-linux-x86_64.deb` | 771,228 | `40f8ade37e19f8c5821250e230ded714dab125c140a9083eb8fccf762c287ab5` |
+| `LeanDoc-v0.6.1-linux-x86_64.AppImage` | 1,694,200 | `f980e69005ed87d8d8326e03ff6e60bf362225c7ca49b80f688c87c62de847df` |
+| `LeanDoc-v0.6.1-macos-universal-preview.zip` | 1,044,921 | `389ae850b864a30cc9c31d31b2f2907df154c904cb7f2bc8891275d3a84cb9a0` |
+
+| Check | Result |
+| --- | --- |
+| Pull requests in 0.6.1 | #77 (macOS window size and position), #78 (version bump) |
+| Distribution | Scoop and Homebrew moved to 0.6.1 and Chocolatey 0.6.1 was pushed (in moderation) on 2026-12-09; winget pull request microsoft/winget-pkgs#501611 opened the same day. The Store stays on 0.6.0 (submission 13, in certification). |
 
 ## v0.6.0 publication
 

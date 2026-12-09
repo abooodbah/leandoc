@@ -23,6 +23,6 @@ ReleaseDate: 2026-12-09
 Installers:
 - Architecture: x64
   InstallerUrl: https://github.com/abooodbah/leandoc/releases/download/v0.6.1/LeanDoc-v0.6.1-windows-x64.zip
-  InstallerSha256: 0000000000000000000000000000000000000000000000000000000000000000
+  InstallerSha256: CA16D2524492D7EED54220DB674E5A8DCFB2983A795BD2CC49E6E4D61CEF5999
 ManifestType: installer
 ManifestVersion: 1.12.0
