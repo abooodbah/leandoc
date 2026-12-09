@@ -13,9 +13,11 @@
 #include "core/FirstRun.h"
 #include "core/Links.h"
 #include "core/ReaderSettings.h"
+#include "core/WindowFrame.h"
 
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -24,6 +26,8 @@ NSString *const LDViewKey = @"LeanDocView";
 NSString *const LDPageColorKey = @"LeanDocPageColor";
 NSString *const LDReaderURLString = @"leandoc://app/reader.html";
 constexpr NSUInteger kMaximumMessageLength = 65536;
+// The defaults name of the saved document window frame (issue #76).
+NSString *const LDWindowFrameName = @"LeanDocDocumentWindow";
 
 NSString *ThemeString(leandoc::settings::Theme theme) {
     return @(leandoc::settings::ThemeName(theme));
@@ -84,6 +88,38 @@ NSNumber *UnsignedValue(NSDictionary *message, NSString *key) {
 LDAppDelegate *Delegate(void) {
     id delegate = NSApp.delegate;
     return [delegate isKindOfClass:LDAppDelegate.class] ? delegate : nil;
+}
+
+// Smoke tests and test hooks neither read nor write the saved window frame,
+// so a test run leaves the user's window where it was.
+BOOL UsesSavedWindowFrame(void) {
+    LDAppDelegate *delegate = Delegate();
+    return !(delegate.smokeTesting || delegate.exitAfterRenderMs >= 0 || LDTimingEnabled());
+}
+
+leandoc::window_frame::Rect FrameRect(NSRect frame) {
+    return {frame.origin.x, frame.origin.y, frame.size.width, frame.size.height};
+}
+
+// The visible frame of every display, the main display (the one with the
+// menu bar) first.
+std::vector<leandoc::window_frame::Rect> ScreenRects(void) {
+    std::vector<leandoc::window_frame::Rect> rects;
+    for (NSScreen *screen in NSScreen.screens) {
+        rects.push_back(FrameRect(screen.visibleFrame));
+    }
+    return rects;
+}
+
+// The frontmost visible document window other than the given one.
+NSWindow *FrontDocumentWindow(NSWindow *except) {
+    for (NSWindow *window in NSApp.orderedWindows) {
+        if (window != except && window.isVisible &&
+            [window.windowController isKindOfClass:LDDocumentWindowController.class]) {
+            return window;
+        }
+    }
+    return nil;
 }
 
 }  // namespace
@@ -171,6 +207,9 @@ static BOOL LDIsAllowedMenuItem(NSMenuItem *item) {
     NSTimeInterval _recoveryWindowStart;
     NSUInteger _recoveriesInWindow;
     BOOL _rendererStopped;
+    // The saved frame is read at creation and written on move, resize, and
+    // close; off under smoke tests and test hooks.
+    BOOL _savesFrame;
 }
 @end
 
@@ -193,11 +232,68 @@ static BOOL LDIsAllowedMenuItem(NSMenuItem *item) {
 
     self = [super initWithWindow:window];
     if (self != nil) {
+        // placeWindow decides where the window goes, so AppKit must not
+        // cascade it again when it is shown.
+        self.shouldCascadeWindows = NO;
         [self configureWebViewForDocument:document];
         [self applyWindowTheme:CurrentTheme()];
-        [window center];
+        [self placeWindow];
     }
     return self;
+}
+
+// Issue #76: a window opens with the frame saved when a document window was
+// last moved, resized, or closed, on the same display, unless that display
+// is gone. Runs before the window is first shown.
+- (void)placeWindow {
+    NSWindow *window = self.window;
+    _savesFrame = UsesSavedWindowFrame();
+    if (!_savesFrame) {
+        [window center];
+        return;
+    }
+    const NSRect fallback = window.frame;
+    NSWindow *front = FrontDocumentWindow(window);
+    // Only one window at a time may hold an autosave name, so a second
+    // window's call returns NO. Every window still writes the frame in
+    // saveFrame:, so the last one moved, resized, or closed wins.
+    [window setFrameAutosaveName:LDWindowFrameName];
+    BOOL placed = [window setFrameUsingName:LDWindowFrameName];
+    if (front != nil && (front.styleMask & NSWindowStyleMaskFullScreen) == 0) {
+        // A window opened beside another takes its size, one step down and
+        // to the right, instead of covering it. A document that opens as a
+        // tab takes the tab group's frame instead.
+        [window setFrame:front.frame display:NO];
+        const NSPoint topLeft = NSMakePoint(NSMinX(front.frame), NSMaxY(front.frame));
+        [window cascadeTopLeftFromPoint:[window cascadeTopLeftFromPoint:topLeft]];
+        placed = YES;
+    }
+    if (placed) {
+        const auto chosen = leandoc::window_frame::ChooseFrame(
+            FrameRect(window.frame), ScreenRects(), FrameRect(fallback));
+        [window setFrame:NSMakeRect(chosen.x, chosen.y, chosen.width, chosen.height) display:NO];
+    } else {
+        [window center];
+    }
+
+    NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+    for (NSNotificationName name in @[
+             NSWindowDidMoveNotification, NSWindowDidResizeNotification,
+             NSWindowWillCloseNotification
+         ]) {
+        [center addObserver:self selector:@selector(saveFrame:) name:name object:window];
+    }
+}
+
+- (void)saveFrame:(NSNotification *)notification {
+    (void)notification;
+    NSWindow *window = self.window;
+    // A full screen window's frame is the display's; its own frame comes
+    // back when it leaves full screen and is saved then.
+    if (!_savesFrame || (window.styleMask & NSWindowStyleMaskFullScreen) != 0) {
+        return;
+    }
+    [window saveFrameUsingName:LDWindowFrameName];
 }
 
 - (LDDocument *)leanDocDocument {
