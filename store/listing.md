@@ -7,8 +7,8 @@ Paste each field into Partner Center > your app > Submission > Store listings > 
 - Product name (reserve this exact name): LeanDoc Word Viewer (reserved in Partner Center; the MSIX manifest DisplayName is set to it, and the package identity, executable and window title stay LeanDoc)
 - Publisher display name: Lean Apps Studio
 - Short title (50 characters or fewer): LeanDoc Word Viewer
-- Version in this pack: 0.5.0 (package version 0.5.0.0)
-- File types it shows as pages: Word documents (.docx, .docm, .dotx, .dotm). Older .doc files, .rtf, and .odt are not shown: they open to a page that offers your editor
+- Version in this pack: 0.6.0 (package version 0.6.0.0)
+- File types it shows as pages: Word documents (.docx, .docm, .dotx, .dotm). OpenDocument text (.odt) opens in the reading view. Older .doc files and .rtf are not shown: they open to a page that offers your editor
 
 ## Short description
 
@@ -66,7 +66,7 @@ LeanDoc draws pages with the Microsoft Edge WebView2 runtime that Windows alread
 
 ## What's new in this version
 
-Equations that used to show an [Equation] marker are now drawn: accents, a subscript and superscript together, limits above, boxed and hidden parts, equations inside links, and equations with missing parts. Settings now show which version of LeanDoc is running and have a button that opens the system's default apps page, where you can make LeanDoc the app that opens .docx files. LeanDoc never changes the default itself. The first time LeanDoc shows a page, a small panel under the toolbar offers the same choice, once.
+LeanDoc now opens OpenDocument text (.odt) files in the reading view, with headings, paragraphs, bold, italic and underlined text, lists, tables, pictures, links and footnotes. Macros and scripts never run, and nothing the file points to is fetched. Settings now have two links that open in your browser: "Source and issues" opens LeanDoc on GitHub, and "Other Lean apps" opens the list of Lean apps.
 
 ## Copyright and trademark info
 
