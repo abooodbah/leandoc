@@ -5,7 +5,7 @@
 [execution plan](EXECUTION_PLAN.md)) and published from `main`; the Linux
 session, GitHub Actions runners for Windows, macOS, and Linux, and the reader
 in headless Chromium<br>
-**Current public release:** LeanDoc 0.5.0
+**Current public release:** LeanDoc 0.6.0
 
 This page records the result of every ID in the [test plan](TEST_PLAN.md),
 with the evidence rules of [ACCEPTANCE.md](ACCEPTANCE.md). The defects found
@@ -13,6 +13,40 @@ and how each was fixed are in the [test report](TEST_REPORT.md). Every
 figure below is a test-gate figure from a cloud session or a CI runner. None
 of them is a product claim: published figures come only from the owner's
 laptop run of `tests/owner/`.
+
+## v0.6.0 publication
+
+LeanDoc 0.6.0, a minor release, is published on
+[GitHub Releases](https://github.com/abooodbah/leandoc/releases/tag/v0.6.0).
+It opens OpenDocument text (`.odt`) in the reading view (#73), adds a Linux
+AppImage (#68), and adds "Source and issues" and "Other Lean apps" links to
+Settings (#74). The annotated tag `v0.6.0` is on
+`fe76451fe9e7fead6c632b1626b2307d7457aeec`, the merge commit of #75, created
+by "Tag a release"
+([run 47817986383](https://github.com/abooodbah/leandoc/actions/runs/47817986383)).
+Tag build
+[run 47818010226](https://github.com/abooodbah/leandoc/actions/runs/47818010226)
+published the release.
+`gh attestation verify <file> --repo abooodbah/leandoc` succeeded for the
+Windows ZIP. The Store package workflow
+([run 47962488300](https://github.com/abooodbah/leandoc/actions/runs/47962488300))
+built `LeanDoc-v0.6.0-x64.msix` (1,271,862 bytes, SHA-256
+`d0912edb549ef007f9675e4681437362f0c389c8a7b7984f4042546cb5801c02`), version
+0.6.0.0, Identity Name `LeanAppsStudio.LeanDoc`. It declares `.odt` among its
+file types.
+
+| Asset | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `LeanDoc-v0.6.0-windows-x64.zip` | 1,194,995 | `546c20acc0026ff1de0f9fa17efa19fe817f86bb5b4a24feefe8b16e93abeb38` |
+| `LeanDoc-v0.6.0-linux-x86_64.deb` | 771,170 | `0bc6111fcb88c9ff0a3134fe1bad2c2d3e764edcf3f829a7c32cc0ed184c4db1` |
+| `LeanDoc-v0.6.0-linux-x86_64.AppImage` | 1,694,200 | `171671ba9c15cb3e864f5daf541543fe22b721d1cc02b8c8ab376673a9893fee` |
+| `LeanDoc-v0.6.0-macos-universal-preview.zip` | 1,040,544 | `d620a56b075673f6ecb4239ef2d33317130fb9db918dca740bb396126e196ef5` |
+
+| Check | Result |
+| --- | --- |
+| Pull requests in 0.6.0 | #68 (AppImage), #73 (OpenDocument text), #74 (Settings links), #75 (version bump) |
+| Install | The published ZIP's installer put 0.6.0 over 0.5.0 for the current user on the maintainer's laptop |
+| Distribution | Scoop and Homebrew moved to 0.6.0 and Chocolatey 0.6.0 was pushed (in moderation) on 2026-12-08; winget pull request microsoft/winget-pkgs#499523 opened the same day and was merged. Store submission 13 went to certification on 2026-12-09. |
 
 ## v0.5.0 publication
 
