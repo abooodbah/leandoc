@@ -3,6 +3,15 @@
 All notable LeanDoc changes are recorded here. The project follows semantic
 versioning.
 
+## [0.6.1] - 2026-12-09
+
+### Fixed
+
+- macOS: the window opens at the size and position it was left at, on the
+  same display (#76). A window saved on a display that is no longer
+  connected opens at the default size in the middle of the main display,
+  and one larger than its display is made to fit it.
+
 ## [0.6.0] - 2026-12-07
 
 ### Added

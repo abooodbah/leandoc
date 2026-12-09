@@ -39,6 +39,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.6.1" date="2026-12-09">
+      <description>
+        <p>A fix for the macOS app: it now opens the window where you left it, at the same size, on the same display.</p>
+      </description>
+    </release>
     <release version="0.6.0" date="2026-12-07">
       <description>
         <p>OpenDocument text (.odt) opens in the reading view, with headings, lists, tables, pictures, links and footnotes. Macros and scripts never run. Settings link to the source and issues and to the other Lean apps. A Linux AppImage joins the release files.</p>
