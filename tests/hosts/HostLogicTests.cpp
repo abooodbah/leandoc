@@ -770,6 +770,8 @@ void TestWindowFrame() {
           "a frame on a display that is gone falls back to the default, centred on the main display");
     Check(wf::ChooseFrame(wf::Rect{1440, 100, 400, 400}, mainOnly, fallback) == centered,
           "a frame that only touches the main display's edge counts as off screen");
+    Check(wf::ChooseFrame(wf::Rect{2000, 1000, 400, 300}, mainOnly, fallback) == centered,
+          "a frame above and to the right of every display counts as off screen");
     Check(wf::ChooseFrame(wf::Rect{1439, 100, 400, 400}, mainOnly, fallback) ==
               wf::Rect{1040, 100, 400, 400},
           "a frame one point inside the edge is kept and moved fully onto that display");
