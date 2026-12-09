@@ -11,6 +11,7 @@
 #include "core/HostJson.h"
 #include "core/FirstRun.h"
 #include "core/UpdateCheck.h"
+#include "core/WindowFrame.h"
 #include "windows/TestHooks.h"
 
 #include <cstdlib>
@@ -745,7 +746,55 @@ void TestFirstRun() {
           "--first-run-store, valid or not, is a test hook");
 }
 
+// Where a macOS document window opens (issue #76). Frames are in AppKit
+// points, origin at the bottom left. The main display is 1440 x 900 with a
+// 25 point menu bar; a second display of 1920 x 1080 sits to its right and
+// 180 points lower, its own menu bar included.
+void TestWindowFrame() {
+    namespace wf = leandoc::window_frame;
+    const wf::Rect main{0, 0, 1440, 875};
+    const wf::Rect second{1440, -180, 1920, 1055};
+    const std::vector<wf::Rect> both{main, second};
+    const std::vector<wf::Rect> mainOnly{main};
+    // 1120 x 820 content plus a 28 point title bar.
+    const wf::Rect fallback{0, 0, 1120, 848};
+    const wf::Rect centered{160, 13.5, 1120, 848};
+
+    Check(wf::ChooseFrame(wf::Rect{200, 100, 900, 700}, both, fallback) ==
+              wf::Rect{200, 100, 900, 700},
+          "a saved frame on the main display is restored as it was");
+    Check(wf::ChooseFrame(wf::Rect{1700, 50, 1200, 800}, both, fallback) ==
+              wf::Rect{1700, 50, 1200, 800},
+          "a saved frame on the second display stays on that display");
+    Check(wf::ChooseFrame(wf::Rect{1700, 50, 1200, 800}, mainOnly, fallback) == centered,
+          "a frame on a display that is gone falls back to the default, centred on the main display");
+    Check(wf::ChooseFrame(wf::Rect{1440, 100, 400, 400}, mainOnly, fallback) == centered,
+          "a frame that only touches the main display's edge counts as off screen");
+    Check(wf::ChooseFrame(wf::Rect{1439, 100, 400, 400}, mainOnly, fallback) ==
+              wf::Rect{1040, 100, 400, 400},
+          "a frame one point inside the edge is kept and moved fully onto that display");
+    Check(wf::ChooseFrame(wf::Rect{-300, 100, 900, 600}, mainOnly, fallback) ==
+              wf::Rect{0, 100, 900, 600},
+          "a frame hanging off the left edge is moved fully onto the display");
+    Check(wf::ChooseFrame(wf::Rect{-50, -20, 3000, 2000}, mainOnly, fallback) == main,
+          "a frame larger than the display is clamped to the display's visible frame");
+    Check(wf::ChooseFrame(wf::Rect{1400, -200, 2500, 1300}, both, fallback) == second,
+          "an oversized frame is clamped to the display it mostly covers");
+    Check(wf::ChooseFrame(std::nullopt, both, fallback) == centered,
+          "with nothing saved the default frame is centred on the main display");
+    Check(wf::ChooseFrame(wf::Rect{100, 100, 0, 0}, both, fallback) == centered,
+          "an empty saved frame is ignored");
+    Check(wf::ChooseFrame(std::nullopt, std::vector<wf::Rect>{wf::Rect{0, 0, 1024, 743}}, fallback) ==
+              wf::Rect{0, 0, 1024, 743},
+          "the default frame is clamped to a main display smaller than it");
+    Check(wf::ChooseFrame(wf::Rect{200, 100, 900, 700}, std::vector<wf::Rect>{}, fallback) ==
+              wf::Rect{200, 100, 900, 700} &&
+              wf::ChooseFrame(std::nullopt, std::vector<wf::Rect>{}, fallback) == fallback,
+          "with no display reported the frame is left as it is");
+}
+
 int main() {
+    TestWindowFrame();
     TestUpdateCheck();
     TestFirstRun();
     TestReaderSettings();
