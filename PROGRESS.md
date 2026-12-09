@@ -109,6 +109,13 @@ Decisions taken here (the owner can change them):
   `$XDG_CONFIG_HOME/leandoc/settings.ini` group `[Reader]`, macOS
   `NSUserDefaults` (`LeanDocTheme`, `LeanDocPageColor`).
 
+## LeanDoc 0.6.1
+
+- The 0.6.1 version bump: the macOS window opens where it was left (#77,
+  for #76); a patch release, since it fixes a bug and adds no feature. Then
+  the release tag, the Store package workflow for the tag, and the
+  post-release pull request.
+
 ## LeanDoc 0.6.0
 
 - The 0.6.0 version bump: OpenDocument text in the reading view (#73), the

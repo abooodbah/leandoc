@@ -119,15 +119,15 @@ for 14 days. The APK is also attached to each
 
 ## Platform releases
 
-| Operating system | Architecture | v0.6.0 artifact | Runtime |
+| Operating system | Architecture | v0.6.1 artifact | Runtime |
 | --- | --- | --- | --- |
-| Windows 10 / 11 | x64 | [LeanDoc-v0.6.0-windows-x64.zip](https://github.com/abooodbah/leandoc/releases/download/v0.6.0/LeanDoc-v0.6.0-windows-x64.zip), 1.2 MB | Microsoft Edge WebView2 Runtime |
-| Ubuntu 24.04 and compatible | x86-64 | [LeanDoc-v0.6.0-linux-x86_64.deb](https://github.com/abooodbah/leandoc/releases/download/v0.6.0/LeanDoc-v0.6.0-linux-x86_64.deb), 0.8 MB | GTK 4 and WebKitGTK 6.0 |
-| Other Linux with glibc 2.38 or newer | x86-64 | [LeanDoc-v0.6.0-linux-x86_64.AppImage](https://github.com/abooodbah/leandoc/releases/download/v0.6.0/LeanDoc-v0.6.0-linux-x86_64.AppImage), 1.7 MB | System GTK 4 and WebKitGTK 6.0 |
-| macOS 12 or later | Intel and Apple silicon | [LeanDoc-v0.6.0-macos-universal-preview.zip](https://github.com/abooodbah/leandoc/releases/download/v0.6.0/LeanDoc-v0.6.0-macos-universal-preview.zip), 1.0 MB | Preview, system WKWebView |
+| Windows 10 / 11 | x64 | [LeanDoc-v0.6.1-windows-x64.zip](https://github.com/abooodbah/leandoc/releases/download/v0.6.1/LeanDoc-v0.6.1-windows-x64.zip), 1.2 MB | Microsoft Edge WebView2 Runtime |
+| Ubuntu 24.04 and compatible | x86-64 | [LeanDoc-v0.6.1-linux-x86_64.deb](https://github.com/abooodbah/leandoc/releases/download/v0.6.1/LeanDoc-v0.6.1-linux-x86_64.deb), 0.8 MB | GTK 4 and WebKitGTK 6.0 |
+| Other Linux with glibc 2.38 or newer | x86-64 | [LeanDoc-v0.6.1-linux-x86_64.AppImage](https://github.com/abooodbah/leandoc/releases/download/v0.6.1/LeanDoc-v0.6.1-linux-x86_64.AppImage), 1.7 MB | System GTK 4 and WebKitGTK 6.0 |
+| macOS 12 or later | Intel and Apple silicon | [LeanDoc-v0.6.1-macos-universal-preview.zip](https://github.com/abooodbah/leandoc/releases/download/v0.6.1/LeanDoc-v0.6.1-macos-universal-preview.zip), 1.0 MB | Preview, system WKWebView |
 
 Each artifact has an adjacent `.sha256` sidecar on the
-[v0.6.0 release](https://github.com/abooodbah/leandoc/releases/tag/v0.6.0).
+[v0.6.1 release](https://github.com/abooodbah/leandoc/releases/tag/v0.6.1).
 The macOS preview also has a `.metadata.json` file that records how it was
 signed. Windows ARM64 and Linux ARM64 are not part of this release.
 
@@ -143,11 +143,11 @@ signed. Windows ARM64 and Linux ARM64 are not part of this release.
 Check a download against its sidecar before you run it:
 
 ```powershell
-Get-FileHash .\LeanDoc-v0.6.0-windows-x64.zip -Algorithm SHA256
+Get-FileHash .\LeanDoc-v0.6.1-windows-x64.zip -Algorithm SHA256
 ```
 
 ```sh
-sha256sum -c LeanDoc-v0.6.0-linux-x86_64.deb.sha256
+sha256sum -c LeanDoc-v0.6.1-linux-x86_64.deb.sha256
 ```
 
 Releases after 0.3.2 also carry a build provenance attestation: a record,
@@ -205,7 +205,7 @@ The Debian package declares its GTK 4 and WebKitGTK 6.0 dependencies, so APT
 resolves them:
 
 ```sh
-sudo apt install ./LeanDoc-v0.6.0-linux-x86_64.deb
+sudo apt install ./LeanDoc-v0.6.1-linux-x86_64.deb
 ```
 
 It installs `/usr/bin/leandoc`, a desktop entry, AppStream metadata, the icon,
@@ -219,8 +219,8 @@ WebKitGTK 6.0, so install those first (Fedora: `sudo dnf install gtk4
 webkitgtk6.0`; Arch Linux: `sudo pacman -S gtk4 webkitgtk-6.0`), then:
 
 ```sh
-chmod +x LeanDoc-v0.6.0-linux-x86_64.AppImage
-./LeanDoc-v0.6.0-linux-x86_64.AppImage report.docx
+chmod +x LeanDoc-v0.6.1-linux-x86_64.AppImage
+./LeanDoc-v0.6.1-linux-x86_64.AppImage report.docx
 ```
 
 It needs glibc 2.38 or newer, so it does not run on Ubuntu 22.04 or
@@ -531,7 +531,7 @@ WebView2 SDK and checks its SHA-256.
 ```powershell
 .\scripts\build.ps1 -Configuration Release -Platform x64
 .\tests\Test-LeanDoc.ps1 -DistPath .\dist -Smoke -Runtime
-.\scripts\package-release.ps1 -Version 0.6.0 -Platform x64
+.\scripts\package-release.ps1 -Version 0.6.1 -Platform x64
 ```
 
 ### Linux
@@ -545,7 +545,7 @@ cmake -S . -B build/linux -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DBUILD_TESTING=ON -DLEANDOC_ENABLE_GUI_TESTS=ON
 cmake --build build/linux
 dbus-run-session -- ctest --test-dir build/linux --output-on-failure
-bash scripts/package-linux.sh --version 0.6.0
+bash scripts/package-linux.sh --version 0.6.1
 ```
 
 ### macOS
