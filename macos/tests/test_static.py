@@ -43,6 +43,7 @@ def main() -> int:
         sources / "LDSchemeHandler.mm",
         sources / "LDTiming.mm",
         root / "src" / "core" / "DocCore.h",
+        root / "src" / "core" / "WindowFrame.h",
         root / "scripts" / "stage-runtime-assets.mjs",
     ]
     missing = [str(path.relative_to(root)) for path in required if not path.is_file()]
@@ -106,6 +107,22 @@ def main() -> int:
         "LDTraceTiming(@\"package-served\"",
         "LDTraceTiming(@\"window-visible\"",
     ], "WKWebView host")
+
+    # Issue #76: the window opens where the last one was left. The frame is
+    # placed in the initializer, before the window is shown, and the saved
+    # frame goes through the visibility check in core/WindowFrame.h.
+    contains_all(window, [
+        "setFrameAutosaveName:LDWindowFrameName",
+        "setFrameUsingName:LDWindowFrameName",
+        "saveFrameUsingName:LDWindowFrameName",
+        "leandoc::window_frame::ChooseFrame",
+        "self.shouldCascadeWindows = NO;",
+        "cascadeTopLeftFromPoint:",
+        "NSWindowStyleMaskFullScreen",
+    ], "window frame restore")
+    initializer = re.search(r"- \(instancetype\)initWithDocument:.*?\n\}", window, re.S)
+    require(initializer is not None and "[self placeWindow]" in initializer.group(0),
+            "the window must be placed in the initializer, before it is shown")
 
     document_source = (sources / "LDDocument.mm").read_text("utf-8")
     contains_all(document_source, [
