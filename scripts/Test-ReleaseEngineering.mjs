@@ -88,6 +88,9 @@ const notesPath = `docs/releases/${tag}.md`;
 check(exists(notesPath), `release notes are missing: ${notesPath}`);
 if (exists(notesPath)) {
   const releaseNotes = read(notesPath);
+  const releaseTitle = releaseNotes.split(/\r?\n/, 1)[0];
+  check(releaseTitle.startsWith(`# LeanDoc ${version}: `) && releaseTitle.length > `# LeanDoc ${version}: `.length,
+    `${notesPath} must start with "# LeanDoc ${version}: <what changed>", which becomes the release title`);
   for (const artifact of documentedArtifacts.filter((name) => !name.endsWith(".sha256") &&
     !name.endsWith(".metadata.json"))) {
     check(releaseNotes.includes(artifact), `${notesPath} must name ${artifact}`);
@@ -162,6 +165,7 @@ for (const name of workflowArtifacts) {
 }
 check(workflow.includes("--notes-file") && workflow.includes("docs/releases/${LEANDOC_TAG}.md"),
   "build.yml must publish notes from docs/releases/<tag>.md");
+check(workflow.includes('--title "$title"'), "build.yml must take the release title from the release notes");
 check(!workflow.includes("\t"), "build.yml must not contain tabs");
 
 // The release job attests the packages it publishes, before publishing them.

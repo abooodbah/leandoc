@@ -1,8 +1,9 @@
-# LeanDoc vX.Y.Z
+# LeanDoc X.Y.Z: what people can now do
 
 Copy this file to `docs/releases/vX.Y.Z.md` for a new release, replace X.Y.Z,
 and write the summary, fixes, measurements, and known gaps. Delete this
-paragraph. Keep the "Signing and privacy" section as it is below.
+paragraph. The first line becomes the release title: say in plain words what
+people can now do. Keep the "Signing and privacy" section as it is below.
 
 ## Release assets
 
