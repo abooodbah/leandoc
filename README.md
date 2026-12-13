@@ -20,6 +20,10 @@ points to, and has one button that hands the file to a real editor.
 headings, a list, a table, a footnote, and an Arabic paragraph. The document
 and the capture script are in [docs/images/screenshot-source/](docs/images/screenshot-source/).*
 
+<a href="https://www.youtube.com/watch?v=qHmxqHwQBMQ"><img src="site/assets/leandoc-video.jpg" width="480" alt="Watch the one-minute video: open a Word document without Word"></a>
+
+[Watch the one-minute video: open a Word document without Word](https://www.youtube.com/watch?v=qHmxqHwQBMQ)
+
 Windows 11 24H2 removed WordPad, and the Explorer preview for `.docx` files
 needs Microsoft Office. A Windows PC without Office now has no built-in way to
 read the document someone just emailed.
