@@ -2278,7 +2278,7 @@
   // survey whose references set nothing moved a three-line reference whole
   // rather than leave its first line at a page's foot), ld-keep-lines where
   // the paragraph is not split, ld-keep-next where it stays with the next.
-  function markPageBreakRules(modelBody, xmlBody, stylesRoot, defaultId) {
+  function markPageBreakRules(modelBody, xmlBody, stylesRoot, defaultId, fixedHeadings) {
     var counts = { widowOff: 0, keepLines: 0, keepNext: 0 };
     var modelParagraphs = [];
     var xmlParagraphs = [];
@@ -2289,6 +2289,7 @@
     if (!xmlBody || xmlParagraphs.length !== modelParagraphs.length) {
       return counts;
     }
+    var outline, before, auto;
     var widow = paragraphFlagResolver(stylesRoot, "widowControl");
     var keepLines = paragraphFlagResolver(stylesRoot, "keepLines");
     var keepNext = paragraphFlagResolver(stylesRoot, "keepNext");
@@ -2308,6 +2309,17 @@
       if (keepNext(element, style) === true) {
         addClass(model, "ld-keep-next");
         counts.keepNext += 1;
+        if (fixedHeadings && firstPageBreak(model)) {
+          if (!outline) {
+            outline = spacingAttributeResolver(stylesRoot, "val", "outlineLvl");
+            before = spacingAttributeResolver(stylesRoot, "before");
+            auto = spacingAttributeResolver(stylesRoot, "beforeAutospacing");
+          }
+          if (parseInt(outline(element, style), 10) < 9 && parseInt(before(element, style), 10) > 0 &&
+              !isOnValue(auto(element, style))) {
+            fixedHeadings.add(model);
+          }
+        }
       }
     });
     return counts;
@@ -2726,7 +2738,7 @@
     return count;
   }
 
-  function markSavedPageStarts(body, styles) {
+  function markSavedPageStarts(body, styles, fixedHeadings) {
     var byId = {};
     (styles || []).forEach(function (style) {
       if (style && style.id) {
@@ -2789,6 +2801,11 @@
         found.inner.splice(found.at, 1);
         stats.dropped += 1;
       } else if (!newPage && !newSection) {
+        // Word drops fixed space before a heading at a soft page top.
+        // Keep the margin if earlier text flows onto this page.
+        if (fixedHeadings.has(block) && !shows(children.slice(0, found.child).concat(found.inner.slice(0, found.at)))) {
+          addClass(block, "ld-soft-heading");
+        }
         pending = { type: "bookmarkStart", name: SAVED_PAGE_START + stats.marked };
         stats.marked += 1;
         // The bookmark goes where docx-preview starts the next page, without
@@ -3215,14 +3232,15 @@
       defaultParagraph && defaultParagraph.id);
     stats.contextualSpacing = applyContextualSpacing(modelBody, xmlBody, partRoot(doc.stylesPart),
       defaultParagraph && defaultParagraph.id);
+    var fixedHeadings = new Set();
     var rules = markPageBreakRules(modelBody, xmlBody, partRoot(doc.stylesPart),
-      defaultParagraph && defaultParagraph.id);
+      defaultParagraph && defaultParagraph.id, fixedHeadings);
     stats.widowControlOff = rules.widowOff;
     stats.keepLines = rules.keepLines;
     stats.keepNext = rules.keepNext;
     stats.floats = floatTextBoxes(modelBody, xmlBody);
     stats.reservedPictures = reserveVmlSpace(modelBody, xmlBody);
-    var saved = markSavedPageStarts(modelBody, styles);
+    var saved = markSavedPageStarts(modelBody, styles, fixedHeadings);
     stats.savedPageStarts = saved.marked;
     stats.droppedPageStarts = saved.dropped;
     stats.sectionPageBreaks = saved.sectionBreaks;
