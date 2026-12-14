@@ -3663,6 +3663,35 @@ describe("a table follows the rows Word split across pages", () => {
     });
   });
 
+  // The first column spans the break. Its hidden continuation must take
+  // up the same space, even when the break falls inside the second row.
+  for (const inside of [false, true]) {
+    test(`a vertical merge keeps its column when a page ends ${inside ? "inside a row" : "between rows"}`, async () => {
+      await withHost({}, async (host) => {
+        const counts = inside ? [1, 40, 1] : Array(42).fill(1);
+        let line = 0;
+        const rows = counts.map((count, index) => {
+          const merge = index ? "<w:vMerge/>" : '<w:vMerge w:val="restart"/>';
+          const text = Array.from({ length: count }, () =>
+            `<w:p><w:pPr><w:spacing w:line="360" w:lineRule="exact"/></w:pPr>
+            <w:r><w:t>Wide column, line ${++line}.</w:t></w:r></w:p>`);
+          return `<w:tr><w:tc><w:tcPr><w:tcW w:w="1440" w:type="dxa"/>${merge}</w:tcPr><w:p/></w:tc>
+            <w:tc><w:tcPr><w:tcW w:w="7920" w:type="dxa"/></w:tcPr>${text.join("")}</w:tc></w:tr>`;
+        });
+        const fixture = await makeBodyDocx(`<w:tbl><w:tblPr><w:tblW w:w="9360" w:type="dxa"/>
+          <w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid><w:gridCol w:w="1440"/>
+          <w:gridCol w:w="7920"/></w:tblGrid>${rows.join("")}</w:tbl><w:p/>`);
+        const rendered = await host.openDocument({ ...fixture, fileName: "merged-column.docx" });
+        const widths = await host.page.evaluate(() => Array.from(document.querySelectorAll("#docBody article tr"),
+          (row) => row.cells[1].offsetWidth));
+        assert.ok(widths.every((width) => width > 0 && width === widths[0]), widths.join(", "));
+        assert.equal(rendered.pages, 2);
+        const text = (await pages(host)).map((page) => page.text).join("");
+        assert.deepEqual(text.match(/line \d+/g), Array.from({ length: line }, (_, i) => `line ${i + 1}`));
+      });
+    });
+  }
+
   // A row whose cell is merged down into the row Word started a page at,
   // past the page, also has an empty box beside the page. Counted, the page
   // broke a row early, and that row made a page of its own.
