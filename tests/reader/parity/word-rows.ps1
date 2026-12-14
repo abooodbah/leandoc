@@ -3,6 +3,7 @@
 #   powershell -File word-rows.ps1 -File a.docx -Table 2
 param([Parameter(Mandatory)] [string]$File, [Parameter(Mandatory)] [int]$Table)
 $ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 
 function Get-RowTop($Document, $Row) {
     $page = $null
@@ -64,7 +65,7 @@ try {
         try {
             if ($null -ne $updateLinks) { $word.Options.UpdateLinksAtOpen = $updateLinks }
         } finally {
-            $word.Quit(0)
+            $word.Quit()
         }
     }
 }
