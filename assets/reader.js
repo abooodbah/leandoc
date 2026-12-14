@@ -3286,6 +3286,12 @@
     }
     var same = rest.style.cssText === page.style.cssText;
     if (from.length === 1 && same) {
+      // A short spill can share the next page. When the spill itself
+      // fills a page, joining it consumes the saved heading break and
+      // shifts every following saved start by a page.
+      if (hasClass(first.firstElementChild, "ld-soft-heading")) {
+        return isShort(rest);
+      }
       return true;
     }
     // The two cases below move page breaks that stood before them.
