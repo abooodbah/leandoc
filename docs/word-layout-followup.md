@@ -120,3 +120,38 @@ Entries 3 and 4 repeat that pair with the level 1 hanging indent. Entries
 tab. Wrapping confined to odd entries supports stop order. A difference
 confined to a pair implicates indentation or tab size. If none wrap,
 check field and hyperlink positioning in the original document.
+
+## Core Terms
+
+Word's paragraph starts at 763 pt on page 30. Its predecessor starts
+at 739 pt. In the reader the equivalent predecessor starts at 739.48 pt
+on page 32, with room for one more line. There are two distinct issues
+at this boundary.
+
+1. **The first line starts too far left.** A space followed the number
+   instead of a tab. The first character was 72.73 pt into the text
+   area, while following lines started at 90 pt. With widow control off
+   in CSS alone, the word “the” still fitted at the end of the first
+   line. The new rule uses the existing label tab for a multi-level label
+   with a hanging indent and no explicit stop on its numbering level.
+   The broader trial included levels with explicit stops and lost 17
+   held-out starts. It was discarded.
+2. **The browser moves both lines.** The reader already marked the
+   paragraph with widow control off, but Chromium applied its default
+   minimum of two lines in the temporary measuring columns. The reader
+   never saw the first line fit. Allowing a single line on each side for
+   body paragraphs with that flag fixes the synthetic case. Applying
+   this to table cells too lost a start in BDUK Part 2. Cells keep the
+   existing table splitting policy.
+
+Together the two changes put “the relevant person(s).” at the start
+of the next page, as in Word. The page number is still two higher. One
+extra page occurs in the version history before the contents. This
+local wrap does not explain the earlier count drift.
+
+The first text on that line moved from 72.73 to 89.99 pt, measured
+from the left text margin. The numbering change alone matched 50/84
+starts in Core Terms, up from 45. In the final GettingStarted check the
+page 7 heading measured 72 pt and page 8 began at 72 pt with the JAXB
+list item. “There is also” stayed on page 7, at about 689 pt compared
+with 692.9 pt in Word.
