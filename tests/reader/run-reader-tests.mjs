@@ -3663,6 +3663,35 @@ describe("a table follows the rows Word split across pages", () => {
     });
   });
 
+  // The first column spans the break. Its hidden continuation must take
+  // up the same space, even when the break falls inside the second row.
+  for (const inside of [false, true]) {
+    test(`a vertical merge keeps its column when a page ends ${inside ? "inside a row" : "between rows"}`, async () => {
+      await withHost({}, async (host) => {
+        const counts = inside ? [1, 40, 1] : Array(42).fill(1);
+        let line = 0;
+        const rows = counts.map((count, index) => {
+          const merge = index ? "<w:vMerge/>" : '<w:vMerge w:val="restart"/>';
+          const text = Array.from({ length: count }, () =>
+            `<w:p><w:pPr><w:spacing w:line="360" w:lineRule="exact"/></w:pPr>
+            <w:r><w:t>Wide column, line ${++line}.</w:t></w:r></w:p>`);
+          return `<w:tr><w:tc><w:tcPr><w:tcW w:w="1440" w:type="dxa"/>${merge}</w:tcPr><w:p/></w:tc>
+            <w:tc><w:tcPr><w:tcW w:w="7920" w:type="dxa"/></w:tcPr>${text.join("")}</w:tc></w:tr>`;
+        });
+        const fixture = await makeBodyDocx(`<w:tbl><w:tblPr><w:tblW w:w="9360" w:type="dxa"/>
+          <w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid><w:gridCol w:w="1440"/>
+          <w:gridCol w:w="7920"/></w:tblGrid>${rows.join("")}</w:tbl><w:p/>`);
+        const rendered = await host.openDocument({ ...fixture, fileName: "merged-column.docx" });
+        const widths = await host.page.evaluate(() => Array.from(document.querySelectorAll("#docBody article tr"),
+          (row) => row.cells[1].offsetWidth));
+        assert.ok(widths.every((width) => width > 0 && width === widths[0]), widths.join(", "));
+        assert.equal(rendered.pages, 2);
+        const text = (await pages(host)).map((page) => page.text).join("");
+        assert.deepEqual(text.match(/line \d+/g), Array.from({ length: line }, (_, i) => `line ${i + 1}`));
+      });
+    });
+  }
+
   // A row whose cell is merged down into the row Word started a page at,
   // past the page, also has an empty box beside the page. Counted, the page
   // broke a row early, and that row made a page of its own.
@@ -4635,6 +4664,35 @@ describe("page view follows Word's page starts and stand-in fonts", () => {
         return Array.from(page.querySelectorAll("article")).map((article) => article.textContent).join("").trim().slice(0, 22);
       });
       assert.equal(first, "After the saved start.");
+    });
+  });
+
+  test("a substitute for missing Calibri fits Word's 12 pt sample line", async () => {
+    await withHost({}, async (host) => {
+      // Word 365, tests/reader/parity/word-widths.ps1. The default sans
+      // face here can be as wide as Arial (410 pt instead of 372).
+      const sample = "The quick brown fox jumps over the lazy dog, then reads 1234567890 pages.";
+      const fixture = await makeBodyDocx(`<w:p><w:r><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/>
+        <w:sz w:val="24"/></w:rPr><w:t>${sample}</w:t></w:r></w:p>`);
+      await host.openDocument({ ...fixture, fileName: "calibri.docx" });
+      const metrics = await host.page.evaluate(() => {
+        const run = document.querySelector("#docBody article p span");
+        const style = getComputedStyle(run);
+        const range = document.createRange();
+        range.selectNodeContents(run);
+        const canvas = document.createElement("canvas").getContext("2d");
+        const width = (family) => {
+          canvas.font = "16px " + family;
+          return canvas.measureText(run.textContent).width;
+        };
+        const installed = width("Calibri, Carlito, monospace") !== width("monospace");
+        return { installed, spacing: style.letterSpacing, points: range.getBoundingClientRect().width * 0.75 };
+      });
+      if (metrics.installed) {
+        assert.equal(metrics.spacing, "normal");
+      } else {
+        assert.ok(Math.abs(metrics.points - 372) < 1, `sample measured ${metrics.points} pt`);
+      }
     });
   });
 

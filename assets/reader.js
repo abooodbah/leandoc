@@ -1698,19 +1698,28 @@
     return rest;
   }
 
-  // Whether the row before one where Word started a page lies past the text
-  // area. When a cell of it is merged down into that row, past the page, the
-  // row also has an empty box in the overflow column beside the page, which
-  // holds nothing of the row: counted, the page broke a row before Word's,
-  // and that row made a page of its own.
-  function rowIsOver(row, over) {
+  // A cell merged down past the page can give its first row an empty
+  // fragment in the overflow column. Keep the merge together if it can
+  // move to a fresh page. If it is taller than a page or Word saved a
+  // break just below the row, only a fragment with height moves the row.
+  function rowIsOver(row, over, beforeSaved) {
     var rects = row.getClientRects();
+    var empty = false;
     for (var index = 0; index < rects.length; index += 1) {
-      if (rects[index].height > 0 && over(rects[index])) {
-        return true;
+      if (over(rects[index])) {
+        if (rects[index].height > 0) {
+          return true;
+        }
+        empty = true;
       }
     }
-    return false;
+    if (!empty || beforeSaved) {
+      return false;
+    }
+    var height = row.closest("article").clientHeight;
+    return !Array.prototype.some.call(row.cells, function (cell) {
+      return cell.rowSpan > 1 && cell.scrollHeight > height;
+    });
   }
 
   // The cell of a row that starts at a grid column, or null. docx-preview
@@ -1727,13 +1736,11 @@
     return null;
   }
 
-  // A cell merged down across a page that ends before a row where Word
-  // started a page continues on the next page, as in Word: above the break
-  // it spans only the rows that stay, and the row at the break shows the
-  // cell docx-preview hid there, spanning the rows that remain. Without this
-  // that row lacked the cell, and the cells after it shifted a column to the
-  // left.
-  function splitMerges(rows, at) {
+  // Each page has its own table. A vertical merge that crosses the break
+  // needs its hidden cell back on the next page, or the following cells
+  // shift left. When the break splits a row, that row counts on both
+  // pages and its copy, not the original, starts the continued merge.
+  function splitMerges(rows, at, piece) {
     for (var index = 0; index < at; index += 1) {
       var row = rows[index];
       var column = 0;
@@ -1741,9 +1748,9 @@
         var cell = row.cells[position];
         var span = cell.rowSpan;
         if (span > 1 && index + span > at && cell.style.display !== "none") {
-          var below = cellAtColumn(rows[at], column);
+          var below = cellAtColumn(piece || rows[at], column);
           if (below && below.style.display === "none") {
-            cell.rowSpan = at - index;
+            cell.rowSpan = at - index + (piece ? 1 : 0);
             below.style.display = "";
             below.rowSpan = index + span - at;
           }
@@ -1865,7 +1872,7 @@
         saved = -2;
         break;
       }
-      var past = index + 1 === saved ? rowIsOver(rows[index], over) : isOver(rows[index], over);
+      var past = rowIsOver(rows[index], over, index + 1 === saved);
       if (past && !onlySpacingOver(rows[index], over)) {
         first = index;
         break;
@@ -1901,10 +1908,10 @@
       from = first + 1;
     }
     freezeColumns(table);
-    if (saved === -2) {
-      splitMerges(rows, first);
-    }
     var piece = plans ? splitRow(rows[first], plans, lineOver || rowOver, !!line) : null;
+    if (table.querySelector("td[rowspan]")) {
+      splitMerges(rows, from, piece);
+    }
     rows[first].classList.remove("ld-saved-split");
     if (line && first + 1 < rows.length && hasClass(rows[first + 1], "ld-saved-after")) {
       // The page starts where Word's did, inside this row, not after it.
@@ -4127,12 +4134,15 @@
       if (!hasOwnText(element)) {
         return;
       }
-      var stack = getComputedStyle(element).fontFamily;
+      var style = getComputedStyle(element);
+      var stack = style.fontFamily;
       var family = firstFamily(stack);
       var spacing = calibri ? Fixups.standInSpacing(family) : 0;
+      var fallback = !calibri && family.toLowerCase() === "calibri" && style.letterSpacing === "normal" &&
+        /[a-z]/i.test(element.textContent);
       if (spacing) {
         changes.push([element, family, spacing]);
-      } else if (Fixups.monoAdvance(family)) {
+      } else if (fallback || Fixups.monoAdvance(family)) {
         changes.push([element, family, stack]);
       }
     });
@@ -4144,7 +4154,7 @@
         missing.set(change[1], isNaN(installedLineHeight(change[1])));
       }
       if (typeof change[2] === "string" && missing.get(change[1]) && !advances.has(change[2])) {
-        advances.set(change[2], monoStandInSpacing(change[1], change[2]));
+        advances.set(change[2], measureStandInSpacing(change[1], change[2]));
       }
     });
     changes.forEach(function (change) {
@@ -4155,9 +4165,9 @@
     });
   }
 
-  // The letter spacing, in em, that gives the family the stand-in of `stack`
-  // draws the advance of `family`; 0 when the stand-in is not monospaced.
-  function monoStandInSpacing(family, stack) {
+  // Measure the actual substitute once per stack in a contained box.
+  // A separate canvas for Calibri added work before the first screen.
+  function measureStandInSpacing(family, stack) {
     var box = document.createElement("div");
     box.style.cssText = "position:absolute;left:0;top:0;width:0;height:0;overflow:hidden;" +
       "contain:strict;visibility:hidden";
@@ -4166,6 +4176,18 @@
     probe.style.fontFamily = stack;
     box.appendChild(probe);
     document.body.appendChild(box);
+    if (family.toLowerCase() === "calibri") {
+      // Without Calibri or Carlito, a generic sans face can be much wider.
+      // Spread the difference from Word 365's 372 pt at 12 pt over the
+      // sample from tests/reader/parity/word-widths.ps1, in em.
+      var sample = "The quick brown fox jumps over the lazy dog, then reads 1234567890 pages.";
+      probe.style.fontSize = "12pt";
+      probe.textContent = sample;
+      var width = probe.getBoundingClientRect().width * 0.75;
+      document.body.removeChild(box);
+      return (372 - width) / (12 * sample.length);
+    }
+    // Adjust a fixed advance only if the substitute is monospaced.
     probe.textContent = "0000000000";
     var digits = probe.getBoundingClientRect().width / 10000;
     probe.textContent = "iiiiiiiiii";
