@@ -36,15 +36,20 @@ $app = [pscustomobject]@{
     ActiveWindow = @{ View = @{} }
     Options = @{ UpdateLinksAtOpen = $true }
     AutomationSecurity = 0
+    QuitCount = 0
     Visible = $false
     DisplayAlerts = 0
 }
-$app | Add-Member ScriptMethod Quit {}
+$app | Add-Member ScriptMethod Quit {
+    if ($args.Count -ne 0) { throw 'Windows PowerShell 5.1 requires Word.Quit() with no arguments' }
+    $this.QuitCount++
+}
 function New-Object([string]$ComObject) {
     if ($ComObject -ne 'Word.Application') { throw "Unexpected COM object" }
     $app
 }
 $result = & "$PSScriptRoot/word-rows.ps1" -File 'example.docx' -Table 1
+if ($app.QuitCount -ne 1) { throw 'Expected Word to quit exactly once' }
 if ($result[0] -notmatch 'top 207[.,]6' -or $result[1] -notmatch 'prev-row-height 234[.,]7' -or
     $result[2] -notmatch 'prev-row-height 15\b' -or $result[3] -notmatch 'prev-row-height n/a' -or
     $result[4] -notmatch 'top n/a' -or $result -match 'last-row-height -?\d') {
