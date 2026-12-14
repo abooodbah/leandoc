@@ -37,3 +37,60 @@ from the December report.
   strip agree within about 1 pt using the cell lines. Row 3 splits after
   five lines in column 5. Word draws the next line on page 140. The
   Windows reader took about 40 seconds on both main and #85.
+
+## The first three layout changes
+
+Each comparison uses the original scorer, with no changes to the first
+80 characters, comparison keys or document sets.
+
+| Cumulative Linux change after #85 | Scored | Held out | Exact counts, scored and held out |
+|---|---:|---:|---:|
+| Fixed heading space | 574 | 245 | 17 and 5 |
+| Preserve the next saved heading after substantial overflow | 594 | 245 | 17 and 5 |
+| Nested cells | 595 | 245 | 18 and 5 |
+
+**Headings.** The measured case has explicit spacing, an outline level,
+keep-with-next and a saved break before the first visible character.
+A forced page or section break and a paragraph inside the page keep
+their margin. HTML auto spacing is handled separately. This is a
+conservative distinction. The November exception for auto-spaced
+headings came from comparing page starts. We do not have a controlled
+Word comparison proving which condition is necessary.
+
+Removing the margin alone reduced GettingStarted from 52 to 51 pages
+but also reduced its matches from 24 to 23. A trace showed why.
+The opening contents occupied three reader pages before the first
+saved start. The reader put the entire overflow in front of the next
+saved page, consuming one more break at each step. After gaining the
+space on page 6, it pulled the heading for page 7 back there too.
+
+The reader now uses its existing short-tail check at those heading
+breaks. It can still put a few lines before the heading. When a longer
+piece flows over, it keeps the heading on its saved page. GettingStarted
+now matches 44/51, including starts 7 and 8. The 10% cutoff is the
+existing reader heuristic. Word did not supply a cutoff.
+
+**Nested tables.** The old splitter could only divide the first block of
+a cell if it was a paragraph. A parent row now plans its break through
+each overflowing inner table, then moves the inner continuations with
+their containing cells. Only top-level tables can queue rows for later.
+The regression case checks every line once across three pages.
+In tika-017097 the count went from 3 to 16, but starts from just
+1 to 2. The file has no saved breaks. Its line wrapping still differs.
+
+## The row measurement
+
+The first character in a centered cell can lie far below the row top.
+The updated probe subtracts the vertical offset relative to the text
+boundary from the position relative to the page and takes the earliest
+boundary across the row. It reports differences only between increasing
+tops on the same physical page. No last-row height is inferred from a
+following paragraph. Tables with vertical merges that Word refuses to
+enumerate through Rows still need a cell-level probe.
+
+`test-word-rows.ps1` runs without Word. Its simulated positions reproduce
+the old 159 pt result and give 234.7 pt after the correction. The live COM
+coordinates still need checking. For table 20 compare rows 1 and 2 with
+the cell-line estimates of about 234.7 and 15 pt. A materially different
+result means the reported text boundary does not track the cell edge.
+Do not use that output as a row height in the reader.
