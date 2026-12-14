@@ -1570,7 +1570,11 @@
           break;
         }
       }
-      if (at < 0 ? cell.textContent.trim() : at > 0) {
+      // An outer row may consist entirely of a nested table. Plan its
+      // break before moving any cells, so we can tell whether anything
+      // would stay on this page even in the first row of the first table.
+      var nested = at >= 0 && blocks[at].nodeName === "TABLE" ? tableSplit(blocks[at], over, true) : null;
+      if (at < 0 ? cell.textContent.trim() : at > 0 || nested) {
         fits = true;
       } else if (at === 0 && blocks[0].nodeName === "P") {
         var lines = linesInside(blocks[0], over);
@@ -1578,7 +1582,7 @@
           fits = true;
         }
       }
-      return { cell: cell, blocks: blocks, at: at };
+      return { cell: cell, blocks: blocks, at: at, nested: nested };
     });
     return fits ? plans : null;
   }
@@ -1687,6 +1691,9 @@
       var from = plan.at;
       var block = plan.blocks[from];
       var moved = !plan.whole && block.nodeName === "P" ? splitParagraph(block, over, false, exact) : null;
+      if (plan.nested) {
+        moved = continueTable(block, plan.nested);
+      }
       if (moved) {
         copy.appendChild(moved);
         from += 1;
@@ -1855,6 +1862,11 @@
   // they stayed on the page, past its bottom, and a 63-page document showed
   // as 56.
   function splitTable(table, over) {
+    var plan = tableSplit(table, over, false);
+    return plan ? continueTable(table, plan) : null;
+  }
+
+  function tableSplit(table, over, nested) {
     var rows = table.rows;
     var headerRows = leadingHeaderRows(table);
     var first = -1;
@@ -1902,25 +1914,33 @@
     }
     var from = first;
     if (!plans && first === headerRows) {
-      if (table.previousElementSibling || first + 1 >= rows.length) {
+      if (nested || table.previousElementSibling || first + 1 >= rows.length) {
         return null;
       }
       from = first + 1;
     }
+    return { first: first, from: from, headerRows: headerRows, plans: plans,
+      exact: !!line, over: over, splitAt: lineOver || rowOver };
+  }
+
+  function continueTable(table, plan) {
+    var rows = table.rows;
+    var first = plan.first;
+    var from = plan.from;
     freezeColumns(table);
-    var piece = plans ? splitRow(rows[first], plans, lineOver || rowOver, !!line) : null;
+    var piece = plan.plans ? splitRow(rows[first], plan.plans, plan.splitAt, plan.exact) : null;
     if (table.querySelector("td[rowspan]")) {
       splitMerges(rows, from, piece);
     }
     rows[first].classList.remove("ld-saved-split");
-    if (line && first + 1 < rows.length && hasClass(rows[first + 1], "ld-saved-after")) {
+    if (plan.exact && first + 1 < rows.length && hasClass(rows[first + 1], "ld-saved-after")) {
       // The page starts where Word's did, inside this row, not after it.
       rows[first + 1].classList.remove("ld-saved-row", "ld-saved-after");
     }
     if (piece) {
       // What stayed can still end past the page by the space after its last
       // paragraphs alone.
-      onlySpacingOver(rows[first], over);
+      onlySpacingOver(rows[first], plan.over);
     }
     var rest = table.cloneNode(false);
     Array.prototype.forEach.call(table.children, function (child) {
@@ -1930,7 +1950,7 @@
     });
     var moving = [];
     if (!table.tHead) {
-      for (var header = 0; header < headerRows; header += 1) {
+      for (var header = 0; header < plan.headerRows; header += 1) {
         var repeated = rows[header].cloneNode(true);
         repeated.setAttribute("data-ld-repeated", "");
         repeated.removeAttribute("id");
@@ -1966,7 +1986,11 @@
       }
       copy.appendChild(item.row);
     });
-    queueRows(table, rest, sections.length === 0);
+    // Only article children are refilled by takeRows. An inner
+    // continuation is carried by its parent cell with all its rows.
+    if (table.parentNode.nodeName === "ARTICLE") {
+      queueRows(table, rest, sections.length === 0);
+    }
     table.parentNode.insertBefore(rest, table.nextSibling);
     return rest;
   }
