@@ -4638,6 +4638,35 @@ describe("page view follows Word's page starts and stand-in fonts", () => {
     });
   });
 
+  test("a substitute for missing Calibri fits Word's 12 pt sample line", async () => {
+    await withHost({}, async (host) => {
+      // Word 365, tests/reader/parity/word-widths.ps1. The default sans
+      // face here can be as wide as Arial (410 pt instead of 372).
+      const sample = "The quick brown fox jumps over the lazy dog, then reads 1234567890 pages.";
+      const fixture = await makeBodyDocx(`<w:p><w:r><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/>
+        <w:sz w:val="24"/></w:rPr><w:t>${sample}</w:t></w:r></w:p>`);
+      await host.openDocument({ ...fixture, fileName: "calibri.docx" });
+      const metrics = await host.page.evaluate(() => {
+        const run = document.querySelector("#docBody article p span");
+        const style = getComputedStyle(run);
+        const range = document.createRange();
+        range.selectNodeContents(run);
+        const canvas = document.createElement("canvas").getContext("2d");
+        const width = (family) => {
+          canvas.font = "16px " + family;
+          return canvas.measureText(run.textContent).width;
+        };
+        const installed = width("Calibri, Carlito, monospace") !== width("monospace");
+        return { installed, spacing: style.letterSpacing, points: range.getBoundingClientRect().width * 0.75 };
+      });
+      if (metrics.installed) {
+        assert.equal(metrics.spacing, "normal");
+      } else {
+        assert.ok(Math.abs(metrics.points - 372) < 1, `sample measured ${metrics.points} pt`);
+      }
+    });
+  });
+
   // Aptos is not installed outside Office. Its text is drawn in Calibri with
   // the letter spacing that brings Calibri to Aptos's average width.
   test("Aptos text is drawn in Calibri spaced to Aptos's width", async () => {
