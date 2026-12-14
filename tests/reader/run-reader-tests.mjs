@@ -6419,3 +6419,21 @@ test("a filled overflow page preserves the following saved heading break", async
     assert.match(found[2], /^Topic/);
   });
 });
+
+test("a nested table continues inside the innermost paragraph", async () => {
+  await withHost({}, async (host) => {
+    const table = (body) => `<w:tbl><w:tblPr><w:tblW w:w="9360" w:type="dxa"/></w:tblPr>
+      <w:tblGrid><w:gridCol w:w="9360"/></w:tblGrid>
+      <w:tr><w:tc>${body}</w:tc></w:tr></w:tbl>`;
+    const lines = Array.from({ length: 90 }, (_, i) => `<w:t>Line ${i}.</w:t>`).join("<w:br/>");
+    const inner = table(`<w:p><w:pPr><w:spacing w:line="360" w:lineRule="exact"/></w:pPr>
+      <w:r>${lines}</w:r></w:p>`);
+    const fixture = await makeBodyDocx(table(table(inner + "<w:p/>") + "<w:p/>") + "<w:p/>");
+    await host.openDocument({ ...fixture, fileName: "nested.docx" });
+    const parts = await host.page.evaluate(() => Array.from(document.querySelectorAll("#docBody section.docx"),
+      (page) => page.querySelector("table table table")?.textContent.match(/Line \d+\./g) || []));
+    assert.equal(parts.length, 3);
+    assert.ok(parts.every((lines) => lines.length > 0 && lines.length <= 36));
+    assert.deepEqual(parts.flat(), Array.from({ length: 90 }, (_, i) => `Line ${i}.`));
+  });
+});
