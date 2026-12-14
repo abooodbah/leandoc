@@ -2,7 +2,7 @@
 
 Measured main `4245d92` with the Release inspector, `probe.mjs` and
 `compare.mjs`. All 38 files matched the SHA-256 values from `parity-contest`
-(`e5a932b`). Use its fetch script too. The only reference was its
+(`e5a932b`). Use its fetch script too. The only pagination reference was its
 `word-public.json`. No test documents or Word results are included here.
 
 November recorded totals but no split list or seed. Before measuring I
@@ -31,7 +31,7 @@ OpenAI Sans, Cambria to Noto Serif and Consolas to DejaVu Sans Mono.
 
 ## What changed
 
-1. **Fallback width** (7876278, 792ee68). With neither Calibri nor Carlito,
+1. **Fallback width** (7876278, 792ee68, 9dbf03d). With neither Calibri nor Carlito,
    Chromium drew the reader's Calibri stack at 410.26 pt for the 12 pt
    sample in `word-widths.ps1`. The existing Word 365 result is 372 pt.
    The reader now measures the actual stack once per pass and spreads the
@@ -88,6 +88,13 @@ reader text, then in joined `w:t` text in document order, normalized as in
 Use the first hit otherwise. Check nesting, a `w:lastRenderedPageBreak` at
 the same normalized offset, contents style, then paragraph start vs interior.
 These are source locations. A marker elsewhere can be stale or missing.
+
+Of the 59 newly matched starts, 50 already matched on main before the
+split pass. Of the 12 starts lost, 5 still match before splitting. Of
+the 109 that disappear during pagination, 21 are in `poi-bug59058`
+and 19 in `docx4j-GettingStarted`. For table drift, begin with
+`poi-bug65649` (42 misses without matching markers in tables) and
+`fedramp-SSP-template` (17).
 
 In `poi-bug59058`, table 3 row 3 has 16 saved markers. The reader checks
 even later markers against the current page, then clears the split flag
@@ -168,3 +175,45 @@ XML. The dimensions below are browser measurements in points, taken with
   table, the splitter needs to continue its inner rows. If they begin in
   different tables, split between child tables first. If Word shows
   separate floating blocks, check positioning before changing row logic.
+
+## Opening the 1,000-page report
+
+On the Debian VM above, I generated `report-1000.docx` with
+`tests/perf/make_report.py` and alternated staged assets in
+`tests/reader/parity/perf-probe.mjs`, a fresh browser each run.
+`LEANDOC_MEM=1` sums private clean and dirty memory of the probe's
+browser tree after three seconds. November's gate compares each candidate
+median to the highest corresponding main run.
+
+I timed the first screen separately by waiting from `openDocument` until
+the reader pane was visible and contained a page, as in the reader's
+1,000-page test. This is a DOM visibility check. It does not measure paint.
+
+- Calibri alone, seven pairs. Median render 1751 to 1795 ms, private memory
+  278.8 to 279.8 MiB. Main maxima were 1880 ms and 281.4 MiB.
+- Both fixes with the first font probe, eleven pairs. Median render 1826
+  to 1781 ms, private memory 279.1 to 280 MiB. One candidate run took
+  4153 ms. More importantly, the first screen in seven separate pairs
+  moved from 868 to 952 ms. I replaced the canvas measurement with the
+  reader's existing contained font probe. All 38 documents retained
+  identical page text.
+
+Final code `9dbf03d`, medians with full ranges. Main ran first in each
+render pair, the branch first in each visibility pair.
+
+| Measure | Pairs | Main | Both fixes |
+|---|---:|---:|---:|
+| First pages visible, ms | 9 | 840 (799 to 954) | 833 (822 to 1322) |
+| Render, ms | 11 | 1744 (1671 to 2021) | 1757 (1677 to 1931) |
+| Private memory, MiB | 11 | 278.8 (277.9 to 324.1) | 279.8 (276.8 to 324.4) |
+| JS heap, MiB | 11 | 22 (22 to 22) | 22 (22 to 22) |
+
+Both medians pass November's gate. The full render median rose by 13 ms
+and private memory by 1 MiB. The first screen median fell by 7 ms but
+the slowest first screen was on the branch. These runs do not establish
+a speedup. The report retained 1,000 pages throughout.
+
+`npm run test:reader` passed after each change. The last run had 355
+passes, zero failures and the existing TODO on justified lines in the
+last section. The Release inspector build, three core CTest checks and
+`node scripts/Test-ReleaseEngineering.mjs` passed. No native host was built.
