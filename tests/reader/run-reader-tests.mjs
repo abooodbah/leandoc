@@ -6383,3 +6383,24 @@ describe("page view drops auto spacing at the top of a page", () => {
     });
   });
 });
+
+describe("page view at a saved soft break", () => {
+  test("a heading drops fixed space before only at a saved soft page top", async () => {
+    await withHost({}, async (host) => {
+      const style = '<w:style w:type="paragraph" w:styleId="Topic"><w:name w:val="Topic"/>' +
+        '<w:basedOn w:val="Normal"/><w:pPr><w:keepNext/><w:keepLines/>' +
+        '<w:spacing w:before="480"/><w:outlineLvl w:val="0"/></w:pPr></w:style>';
+      const heading = (mark, text) => `<w:p><w:pPr><w:pStyle w:val="Topic"/></w:pPr>
+        <w:r>${mark}<w:t>${text}</w:t></w:r></w:p>`;
+      const body = heading("", "First") + heading("", "Middle") +
+        heading("<w:lastRenderedPageBreak/>", "Soft") +
+        '<w:p><w:r><w:t>Body</w:t><w:br w:type="page"/></w:r></w:p>' +
+        heading("<w:lastRenderedPageBreak/>", "Hard") + "<w:p/>";
+      const fixture = await makeBodyDocx(body, { styles: makeStyles(style) });
+      await host.openDocument({ ...fixture, fileName: "heading.docx" });
+      const margins = await host.page.evaluate(() => Array.from(document.querySelectorAll("#docBody article p"),
+        (p) => [p.textContent, parseFloat(getComputedStyle(p).marginTop)]).filter(([text]) => text && text !== "Body"));
+      assert.deepEqual(margins, [["First", 32], ["Middle", 32], ["Soft", 0], ["Hard", 32]]);
+    });
+  });
+});
