@@ -1246,3 +1246,12 @@ test("Only a Strict package has its parts rewritten", async () => {
   assert.equal(await plain.file("word/document.xml").async("string"), strictDocument);
   assert.equal(await Fixups.transitionalPackage(new JSZip()).then((zip) => Object.keys(zip.files).length), 0);
 });
+
+test("a compound list label leaves a tab to reach the hanging indent", () => {
+  const level = { id: "2", level: 2, levelText: "%1.%2.%3", pStyle: { "text-indent": "-54pt" } };
+  const clause = { type: "paragraph", numbering: { id: "2", level: 2 },
+    children: [{ type: "run", children: [{ type: "text", text: "First clause" }] }] };
+  assert.equal(Fixups.markTabs([clause], [], [level], {}), 1);
+  assert.equal(level.suff, "nothing");
+  assert.equal(clause.children[0].children[0].className, Fixups.TAB_CLASS);
+});
