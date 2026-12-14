@@ -94,3 +94,29 @@ coordinates still need checking. For table 20 compare rows 1 and 2 with
 the cell-line estimates of about 234.7 and 15 pt. A materially different
 result means the reported text boundary does not track the cell edge.
 Do not use that output as a row height in the reader.
+
+## FedRAMP contents experiment
+
+The tab stops were sorted before layout. Appendix G has 24 paragraphs
+with two tabs and a right stop followed in the XML by a nearer left
+stop. The same pattern occurs four times in Appendix F and twice in the
+SSP template. The level 1 entries put the left stop first. The two
+levels also differ in indentation.
+
+A trial that used the first right stop before the nearer left stop
+put “Scope” at the right margin and the page number on line two. Word
+confirmed the line break, but the horizontal position is unverified.
+This recovered two scored starts and lost one. It lost the held-out
+Appendix F start “Scope” on page 7. Making tab-only runs inherit the
+surrounding size did not recover it. Both trials were discarded.
+Appendix G still needs the start of page 7 at “4.1 Sequence of Recovery
+Operations” and page 8 at “Appendix H”.
+
+For a controlled Windows check, use the six entries of the supplied
+`contents-tab-check.docx` with `word-paragraphs.ps1`. Compare successive
+tops through the final End paragraph. Entries 1 and 2 swap stop order.
+Entries 3 and 4 repeat that pair with the level 1 hanging indent. Entries
+5 and 6 repeat the first pair with an 11 pt tab in place of the 12 pt
+tab. Wrapping confined to odd entries supports stop order. A difference
+confined to a pair implicates indentation or tab size. If none wrap,
+check field and hyperlink positioning in the original document.
