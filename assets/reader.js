@@ -4111,6 +4111,18 @@
     });
   }
 
+  // Without Calibri or Carlito the browser can draw Calibri in a much
+  // wider sans face. Measure the actual stack against Word 365's 372 pt
+  // at 12 pt (tests/reader/parity/word-widths.ps1). Spread the difference
+  // across the sample as letter spacing in em, as for Aptos.
+  function calibriSpacing(stack) {
+    var sample = "The quick brown fox jumps over the lazy dog, then reads 1234567890 pages.";
+    spaceContext = spaceContext || document.createElement("canvas").getContext("2d");
+    spaceContext.font = "12pt " + stack;
+    var width = spaceContext.measureText(sample).width * 0.75;
+    return (372 - width) / (12 * sample.length);
+  }
+
   // Runs set in an Aptos font that is not installed are drawn in Calibri
   // (or Carlito); letter spacing brings them to Aptos's average width (see
   // Fixups.standInSpacing). Lines in Arial, the old stand-in, were 5.6%
@@ -4122,14 +4134,23 @@
       return;
     }
     var calibri = !isNaN(installedLineHeight("Calibri")) || !isNaN(installedLineHeight("Carlito"));
+    var substitutes = new Map();
     var changes = [];
     container.querySelectorAll("p, span").forEach(function (element) {
       if (!hasOwnText(element)) {
         return;
       }
-      var stack = getComputedStyle(element).fontFamily;
+      var style = getComputedStyle(element);
+      var stack = style.fontFamily;
       var family = firstFamily(stack);
       var spacing = calibri ? Fixups.standInSpacing(family) : 0;
+      if (!calibri && family.toLowerCase() === "calibri" && style.letterSpacing === "normal" &&
+          /[a-z]/i.test(element.textContent)) {
+        if (!substitutes.has(stack)) {
+          substitutes.set(stack, calibriSpacing(stack));
+        }
+        spacing = substitutes.get(stack);
+      }
       if (spacing) {
         changes.push([element, family, spacing]);
       } else if (Fixups.monoAdvance(family)) {
