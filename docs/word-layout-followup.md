@@ -1,8 +1,11 @@
 # Word layout follow-up
 
-Based on #85 at `77cb903`. The 38 public files and seed 802 split are the
-same as in [the December report](page-starts-2026-12.md). Repeated the
-Linux baselines before changing the reader. The Windows results are from
+PR #86 is rebased on #85's squash merge `614007a`. Throughout the
+original comparisons, “main” means the earlier baseline `4245d92`.
+The rebase preserved the complete file tree. The final reader code is
+`dcbd3b8`. The 38 public files and seed 802 split match
+[the December report](page-starts-2026-12.md). We repeated the Linux
+baselines before changing the reader. The Windows results are from
 the maintainer on Windows 11 build 26300 with Microsoft 365 Word
 16.0.20625.20206, Calibri and Carlito installed. Both reader comparisons
 use Chromium at scale 1 and the Release inspector.
@@ -89,11 +92,17 @@ following paragraph. Tables with vertical merges that Word refuses to
 enumerate through Rows still need a cell-level probe.
 
 `test-word-rows.ps1` runs without Word. Its simulated positions reproduce
-the old 159 pt result and give 234.7 pt after the correction. The live COM
-coordinates still need checking. For table 20 compare rows 1 and 2 with
-the cell-line estimates of about 234.7 and 15 pt. A materially different
+the old 159 pt result and give 234.7 pt after the correction. For table 20,
+compare rows 1 and 2 with the cell-line estimates of about 234.7 and
+15 pt. A materially different
 result means the reported text boundary does not track the cell edge.
 Do not use that output as a row height in the reader.
+
+In Windows PowerShell 5.1, `Quit(0)` failed to close Word. The probe now
+closes the read-only document without saving and calls `Quit()`. The
+mock rejects arguments and checks that Word quits exactly once. The
+probe sets console output to UTF-8. Use `Out-File -Encoding utf8` for
+files, since Windows PowerShell 5.1 chooses its own encoding for `>`.
 
 ## FedRAMP contents experiment
 
@@ -112,14 +121,16 @@ surrounding size did not recover it. Both trials were discarded.
 Appendix G still needs the start of page 7 at “4.1 Sequence of Recovery
 Operations” and page 8 at “Appendix H”.
 
-For a controlled Windows check, use the six entries of the supplied
+The maintainer confirmed in Word that the order of the stops affects
+wrapping. To reproduce the check, use the six entries of the supplied
 `contents-tab-check.docx` with `word-paragraphs.ps1`. Compare successive
 tops through the final End paragraph. Entries 1 and 2 swap stop order.
 Entries 3 and 4 repeat that pair with the level 1 hanging indent. Entries
 5 and 6 repeat the first pair with an 11 pt tab in place of the 12 pt
-tab. Wrapping confined to odd entries supports stop order. A difference
-confined to a pair implicates indentation or tab size. If none wrap,
-check field and hyperlink positioning in the original document.
+tab. A follow-up after this PR should test stop order separately from
+the empty paragraph above the Appendix F contents title, the height
+of the larger tab run and the 36 pt before “Scope” at the page top.
+No further layout changes for these cases are included here.
 
 ## Core Terms
 
@@ -168,7 +179,7 @@ Calibri or Carlito.
 |---|---:|---:|---:|---:|
 | Main | 527/977 (53.9%) | 242/319 (75.9%) | 12/27 and 5/11 | 83 and 21 |
 | #85 | 572/977 (58.5%) | 244/319 (76.5%) | 16/27 and 5/11 | 26 and 17 |
-| #86 at 85d4ed3 | 601/977 (61.5%) | 245/319 (76.8%) | 18/27 and 5/11 | 12 and 17 |
+| #86 at dcbd3b8 | 601/977 (61.5%) | 245/319 (76.8%) | 18/27 and 5/11 | 12 and 17 |
 
 Compared with #85 this gains 37 and loses 8 scored starts. It gains
 one held-out start without losing any. The exact count on the scored
@@ -184,7 +195,7 @@ nested case retained all 90 lines. Removing whitespace from text joined
 across pages gave identical strings before and after the change for
 both tika-017097 and GettingStarted.
 
-## Speed and memory
+## Linux speed and memory
 
 Same generated report and environment as in the December report. Each
 pair ran main first in `perf-probe.mjs` with `LEANDOC_MEM=1`. First
@@ -228,12 +239,13 @@ paragraphs, 13,367 cells, 2,304 rows and 3,687 vertical merge tags. Three
 tables have 371, 480 and 948 rows. The reader lays out text and breaks
 tables across pages even where Word has left no usable saved break.
 
-With `LEANDOC_PROFILE=1`, the Linux run of 85d4ed3 took 23.94 s.
+With `LEANDOC_PROFILE=1`, the Linux run of dcbd3b8 took 23.94 s.
 The CPU profile attributes 10.32 s to splitPage. Inside that time,
 4.92 s fell under the final article height adjustment and last-row
 check, 2.14 s under initial page layout and 1.60 s under refilling the
 page. The last-row check reads geometry after the article height changes,
-forcing browser layout. The sample includes other pending layout work.
+forcing browser layout. The browser also processes earlier layout
+changes during this check.
 Outside splitting, docx-preview work took about 5.39 s and matching Word
 line metrics took 3.41 s. These are inclusive samples, not separate
 timers to add up. A #85 profile similarly spent 8.19 s of 22.08 s in
@@ -259,7 +271,7 @@ versus docx-preview loading and matchWordLines. If splitting dominates,
 measure a smaller live row set next. If loading or text metrics dominate,
 a queue change alone cannot address the main cost.
 
-## Windows checks for this branch
+## Reproducing the Windows checks
 
 Use the same Release inspector, Chromium, verified corpus and seed 802
 split as for #85. Check out this branch and leave LEANDOC_ASSETS unset.
@@ -271,7 +283,7 @@ The following uses a fresh output folder at the repository root.
 $p = (Resolve-Path tests/reader/parity).Path
 $d = (Resolve-Path tests/parity-corpus/cache).Path
 $out = (New-Item -ItemType Directory word-86-results).FullName
-& "$p/word-rows.ps1" -File "$d/poi-bug65649.docx" -Table 20 > "$out/rows20.txt"
+& "$p/word-rows.ps1" -File "$d/poi-bug65649.docx" -Table 20 | Out-File -Encoding utf8 "$out/rows20.txt"
 & "$p/word-paragraphs.ps1" -File (Resolve-Path word-followup/contents-tab-check.docx).Path -Out "$out/tabs.json"
 $docs = Get-ChildItem tests/parity-corpus/cache/*.docx | ForEach-Object { "tests/parity-corpus/cache/$($_.Name)" }
 node --import ./word-followup/long-probe.mjs "$p/probe.mjs" "$out/reader.json" @docs
@@ -285,7 +297,7 @@ try {
 
 The supplementary kit contains the synthetic document and a preload
 that extends just the fake host's 30-second render wait to 120 seconds
-in its Node process. The scores with Calibri for #86 and the Windows
-speed and memory comparison remain unmeasured. For the latter alternate
-main and this branch on the 1,000-page report with profiling off and
-LEANDOC_MEM enabled.
+in its Node process. For performance measurements, alternate the
+two versions on the 1,000-page report with profiling off and
+LEANDOC_MEM enabled. Time to the first visible page was not measured
+on Windows.
