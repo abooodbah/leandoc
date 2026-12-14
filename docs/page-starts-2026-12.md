@@ -31,7 +31,7 @@ OpenAI Sans, Cambria to Noto Serif and Consolas to DejaVu Sans Mono.
 
 ## What changed
 
-1. **Fallback width** (7876278, 792ee68, 9dbf03d). With neither Calibri nor Carlito,
+1. **Fallback width** (d99e852, 75ba72a, 3bd8414). With neither Calibri nor Carlito,
    Chromium drew the reader's Calibri stack at 410.26 pt for the 12 pt
    sample in `word-widths.ps1`. The existing Word 365 result is 372 pt.
    The reader now measures the actual stack once per pass and spreads the
@@ -39,7 +39,7 @@ OpenAI Sans, Cambria to Noto Serif and Consolas to DejaVu Sans Mono.
    letters and normal spacing. This recovers 54 scored starts and loses 11,
    plus 3 gains and 1 loss held out. It matches an average width. Individual
    words, styles and other font substitutes can still wrap differently.
-2. **Vertical merges** (36c12b0, 430f3ec). Only a saved row break restored
+2. **Vertical merges** (f2f539b, 2356dd7). Only a saved row break restored
    the merged cell on the next page. On automatic breaks a 528 px cell
    slid into a 96 px column in both failing tests. The continuation now
    gets its own span, including when a row itself splits. A merge taller
@@ -198,7 +198,7 @@ the reader pane was visible and contained a page, as in the reader's
   reader's existing contained font probe. All 38 documents retained
   identical page text.
 
-Final code `9dbf03d`, medians with full ranges. Main ran first in each
+Final code `3bd8414`, medians with full ranges. Main ran first in each
 render pair, the branch first in each visibility pair.
 
 | Measure | Pairs | Main | Both fixes |
