@@ -6404,3 +6404,18 @@ describe("page view at a saved soft break", () => {
     });
   });
 });
+
+test("a filled overflow page preserves the following saved heading break", async () => {
+  await withHost({}, async (host) => {
+    const lines = Array.from({ length: 68 }, (_, index) =>
+      `<w:p><w:pPr><w:spacing w:line="360" w:lineRule="exact"/></w:pPr><w:r><w:t>Line ${index}.</w:t></w:r></w:p>`);
+    const fixture = await makeBodyDocx(lines.join("") + `<w:p><w:pPr><w:keepNext/><w:keepLines/>
+      <w:spacing w:before="480"/><w:outlineLvl w:val="0"/></w:pPr><w:r><w:lastRenderedPageBreak/>
+      <w:t>Topic</w:t></w:r></w:p><w:p><w:r><w:t>Body</w:t></w:r></w:p>`);
+    await host.openDocument({ ...fixture, fileName: "overflow-start.docx" });
+    const found = await host.page.evaluate(() =>
+      Array.from(document.querySelectorAll("#docBody section.docx"), (p) => p.textContent));
+    assert.equal(found.length, 3);
+    assert.match(found[2], /^Topic/);
+  });
+});
