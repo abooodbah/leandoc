@@ -6437,3 +6437,18 @@ test("a nested table continues inside the innermost paragraph", async () => {
     assert.deepEqual(parts.flat(), Array.from({ length: 90 }, (_, i) => `Line ${i}.`));
   });
 });
+
+test("a two-line paragraph can split one line each way when its style disables widow control", async () => {
+  await withHost({}, async (host) => {
+    const style = '<w:style w:type="paragraph" w:styleId="Clause"><w:name w:val="Clause"/>' +
+      '<w:basedOn w:val="Normal"/><w:pPr><w:widowControl w:val="0"/></w:pPr></w:style>';
+    const spacing = '<w:spacing w:line="360" w:lineRule="exact"/>';
+    const lines = Array.from({ length: 35 }, () => `<w:p><w:pPr>${spacing}</w:pPr><w:r><w:t>Line.</w:t></w:r></w:p>`);
+    const fixture = await makeBodyDocx(lines.join("") + `<w:p><w:pPr><w:pStyle w:val="Clause"/>${spacing}</w:pPr>
+      <w:r><w:t>First line</w:t><w:br/><w:t>Second line</w:t></w:r></w:p>`, { styles: makeStyles(style) });
+    await host.openDocument({ ...fixture, fileName: "two-lines.docx" });
+    const parts = await host.page.evaluate(() => Array.from(document.querySelectorAll("#docBody section.docx"),
+      (page) => page.querySelector(".ld-widow-off")?.textContent));
+    assert.deepEqual(parts, ["First line", "Second line"]);
+  });
+});
