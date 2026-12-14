@@ -95,3 +95,76 @@ on the continuation. Processing one marker per cell at a time fixed a
 synthetic three-page row but recovered no starts here. The text already
 ran past the first break. That experiment was dropped. No line or row
 height was inferred from the scores.
+
+## Measurements to send back from Word
+
+Use Microsoft 365 Word on Windows, with the same verified files. In
+PowerShell at the repository root, run the following with the scripts on
+this branch. Please send the text and JSON outputs and the Word build.
+Keep macros and link updates disabled. Use a new output directory.
+
+```powershell
+$p = (Resolve-Path tests/reader/parity).Path
+$d = (Resolve-Path tests/parity-corpus/cache).Path
+$out = (New-Item -ItemType Directory word-checks).FullName
+
+$f = "$d/poi-bug65649.docx"
+& "$p/word-rows.ps1" -File $f -Table 20 > "$out/rows20.txt"
+& "$p/word-page-blocks.ps1" -File $f -Page 141 > "$out/blocks141.txt"
+
+$f = "$d/govuk-MSC-Core-Terms-EW.docx"
+& "$p/word-paragraph-lines.ps1" -File $f -Needle "direct the Supplier to end the involvement" > "$out/terms31.txt"
+& "$p/word-page-blocks.ps1" -File $f -Page 30 > "$out/terms30.txt"
+
+$f = "$d/poi-bug59058.docx"
+& "$p/word-paragraph-lines.ps1" -File $f -Needle "Subjects were participants" > "$out/row3.txt"
+& "$p/word-paragraph-lines.ps1" -File $f -Needle "are synthetic chlorinated hydrocarbons" > "$out/body25.txt"
+
+$f = "$d/docx4j-GettingStarted.docx"
+& "$p/word-paragraphs.ps1" -File $f -First 130 -Count 50 -Out "$out/guide.json"
+& "$p/word-page-blocks.ps1" -File $f -Page 7 > "$out/guide7.txt"
+
+$f = "$d/fedramp-SSP-AppG-ISCP.docx"
+& "$p/word-paragraphs.ps1" -File $f -First 100 -Count 100 -Out "$out/contents.json"
+& "$p/word-page-blocks.ps1" -File $f -Page 6 > "$out/contents6.txt"
+
+$f = "$d/tika-017097.docx"
+& "$p/word-page-blocks.ps1" -File $f -Page 2 > "$out/nested2.txt"
+& "$p/word-page-blocks.ps1" -File $f -Page 3 > "$out/nested3.txt"
+```
+
+Compare by text since Word can number paragraphs differently from the
+XML. The dimensions below are browser measurements in points, taken with
+`debug-eval.mjs`. They are reference values for comparison only.
+
+- **poi-bug65649, table 20, pages 140 to 142.** The 141-row goods table
+  starts with a five-column heading. The reader's header and number strip
+  are 235.63 and 14.57 pt. Ignore row-top differences across pages.
+  A header-only difference points to wrapping there. A recurring delta in
+  whole rows points to padding or pitch. If heights agree, check the
+  available body height and where Word splits the first battery row.
+- **Core Terms, pages 30 and 31.** The reader gives the paragraph starting
+  “direct the Supplier” two lines at 13.82 pt in a 420.36 pt box. Different
+  line endings point to font width, indent or justification. Equal endings
+  with different vertical steps point to pitch. If both agree, work back
+  from the available room on page 30 and the previous keep chain.
+- **poi-bug59058, table 3 row 3 across pages 7 and 8, then body pages
+  24 and 25.** Compare “verify cases” and “incidence and PCB accumulation”
+  at the breaks. The reader uses 16.85 pt pitch in the cell and 15 pt in
+  the body. Different endings only inside the table implicate cell width.
+  Different steps isolate line height. If both match, check space before
+  the paragraph and how the earlier overflow consumes saved starts.
+- **GettingStarted, pages 7 and 8.** The heading “Handling legacy binary
+  .doc files” begins at 96 pt with a 72 pt margin. If Word places it at
+  72 pt it drops the 24 pt gap. At 96 pt it keeps it. Otherwise compare
+  the first body block and header. If the heading agrees, compare the
+  lines down to “There is also”, which spills to reader page 8.
+- **FedRAMP Appendix G, pages 6 to 8.** Follow the contents from the
+  title through “4.1 Sequence of Recovery Operations” to “Appendix H”.
+  Extra Word lines indicate a tab or wrap difference. Equal line counts
+  but larger or smaller steps indicate pitch or paragraph spacing. Equal
+  steps with a constant offset point to the preceding block or top margin.
+- **tika-017097, pages 2 and 3.** If both begin inside the same nested
+  table, the splitter needs to continue its inner rows. If they begin in
+  different tables, split between child tables first. If Word shows
+  separate floating blocks, check positioning before changing row logic.
