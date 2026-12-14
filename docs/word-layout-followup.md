@@ -202,6 +202,23 @@ to the first visible page. Highest main render and memory readings
 were 1961 ms and 279.8 MiB. Three branch samples reached 321 to
 322.9 MiB, prompting a second run in reverse order.
 
+In seven more render pairs, branch first, medians were 1785 vs
+1823 ms and 278.0 vs 277.5 MiB. Main reached 321.8 MiB and the branch
+peaked at 279.2 MiB. All four readings above 320 MiB occurred in the
+second run of a pair. This does not isolate their cause. Seven more
+first-screen pairs, main first, gave 949 vs 907 ms.
+
+| All runs, median (range) | Main | #86 |
+|---|---:|---:|
+| First visible page, 14 pairs, ms | 931 (847–1065) | 922.5 (863–1100) |
+| Full render, 16 pairs, ms | 1818 (1680–1961) | 1824.5 (1720–1967) |
+| Private memory, 16 pairs, MiB | 278.2 (276–321.8) | 278.3 (275.4–322.9) |
+| JS heap, MiB | 22 | 22 |
+
+The final code passes the November gate. The full-render median rose
+6.5 ms and private memory rose 0.1 MiB. First-screen results change
+direction with run order. There is no reliable evidence of a speedup.
+
 ## Why poi-bug65649 is slow
 
 This is a table workload. The 1,000-page speed fixture uses explicit page
