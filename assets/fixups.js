@@ -1943,7 +1943,7 @@
       }
       return null;
     }
-    // Only a level with a paragraph whose text starts with a tab of its own
+    // A level with a paragraph whose text starts with a tab of its own
     // gets the label's tab, on each of its paragraphs (the label's suffix
     // belongs to the level). A plain numbered list keeps docx-preview's
     // label: a tab run per item cost a 300-page report about 4 MiB.
@@ -1952,6 +1952,17 @@
     // tab and space after "I." collapsed, and "I.Introduction" lost the
     // 7.8 pt Word leaves (the text goes to the next stop past the label).
     var ownTab = {};
+    // A compound label without explicit stops tabs to the hanging
+    // indent. A space after 12.3.1 let an extra word fit. Levels with
+    // explicit stops need their own stop selection and keep the rules
+    // below.
+    Object.keys(levels).forEach(function (key) {
+      var level = levels[key][0];
+      if (!(levelTabs[key] && levelTabs[key].length) && /%[1-9][^%]*%[1-9]/.test(level.levelText) &&
+          parseFloat((level.pStyle || {})["text-indent"]) < 0) {
+        ownTab[key] = true;
+      }
+    });
     eachModelElement(roots, function (element) {
       if (element.type === "paragraph") {
         var key = numberingKey(element);
