@@ -155,3 +155,120 @@ starts in Core Terms, up from 45. In the final GettingStarted check the
 page 7 heading measured 72 pt and page 8 began at 72 pt with the JAXB
 list item. “There is also” stayed on page 7, at about 689 pt compared
 with 692.9 pt in Word.
+
+## Results on the new branch
+
+With the implicit list tab alone on top of the heading and table work,
+the change was +5 scored and zero held out. Applying widow control to
+the body on top of that gained one more net scored start. The final
+run used all 38 files. The following figures are for Debian without
+Calibri or Carlito.
+
+| Revision | Scored | Held out | Exact counts | Absolute count errors |
+|---|---:|---:|---:|---:|
+| Main | 527/977 (53.9%) | 242/319 (75.9%) | 12/27 and 5/11 | 83 and 21 |
+| #85 | 572/977 (58.5%) | 244/319 (76.5%) | 16/27 and 5/11 | 26 and 17 |
+| #86 at 85d4ed3 | 601/977 (61.5%) | 245/319 (76.8%) | 18/27 and 5/11 | 12 and 17 |
+
+Compared with #85 this gains 37 and loses 8 scored starts. It gains
+one held-out start without losing any. The exact count on the scored
+set is up 50% over main and 12.5% over #85. Across all documents the
+exact counts are 17, 21 and 23 out of 38 respectively. Matched starts
+on the scored set are up 14.0% over main and 5.1% over #85. Those
+figures do not establish a 50% increase in start matches.
+
+`npm run test:reader` passed with 360 passes, zero failures and one
+existing TODO for justified lines. The three portable CTests, release
+engineering check and PowerShell regression test passed. The synthetic
+nested case retained all 90 lines. Removing whitespace from text joined
+across pages gave identical strings before and after the change for
+both tika-017097 and GettingStarted.
+
+## Speed and memory
+
+Same generated report and environment as in the December report. Each
+pair ran main first in `perf-probe.mjs` with `LEANDOC_MEM=1`. First
+screen pairs ran the candidate first and timed visibility in the DOM.
+All render runs produced 1,000 pages. The intermediate heading and
+nested table build passed 358 reader tests and the November performance
+check. Across seven pairs each, first screen went from 918 to 906 ms,
+render from 1818 to 1837 ms and private memory from 277.4 to 278.8 MiB.
+Main maxima for render and private memory were 1981 ms and 279.5 MiB.
+
+The final code ran nine render pairs with main first and seven separate
+first-screen pairs with the branch first. Medians were 1825 vs 1826 ms,
+278.3 vs 278.8 MiB private, 22 vs 22 MiB JS heap and 924 vs 949 ms
+to the first visible page. Highest main render and memory readings
+were 1961 ms and 279.8 MiB. Three branch samples reached 321 to
+322.9 MiB, prompting a second run in reverse order.
+
+## Why poi-bug65649 is slow
+
+This is a table workload. The 1,000-page speed fixture uses explicit page
+breaks and does not exercise the same path. In the original file the
+12,583,832-byte document XML has 370,315 elements including 15,935
+paragraphs, 13,367 cells, 2,304 rows and 3,687 vertical merge tags. Three
+tables have 371, 480 and 948 rows. The reader lays out text and breaks
+tables across pages even where Word has left no usable saved break.
+
+With `LEANDOC_PROFILE=1`, the Linux run of 85d4ed3 took 23.94 s.
+The CPU profile attributes 10.32 s to splitPage. Inside that time,
+4.92 s fell under the final article height adjustment and last-row
+check, 2.14 s under initial page layout and 1.60 s under refilling the
+page. The last-row check reads geometry after the article height changes,
+forcing browser layout. The sample includes other pending layout work.
+Outside splitting, docx-preview work took about 5.39 s and matching Word
+line metrics took 3.41 s. These are inclusive samples, not separate
+timers to add up. A #85 profile similarly spent 8.19 s of 22.08 s in
+splitPage, including 4.50 s at the article check.
+
+Two diagnostic copies of the staged assets isolate the cost.
+
+- Bypassing pagination after line measurement took 10.79 s and left
+  just 38 initial pages in place of 178. This cannot display the document
+  correctly and was never scored.
+- Reducing the continuation queue chunk from 80 to 32 rows took 19.93 s.
+  The splitPage sample fell to 7.66 s, including 3.01 s at the article
+  check. There were 178 pages again, but the reported JS heap was 73.1
+  instead of 48.1 MiB. These are single profiled runs. They establish
+  a candidate for reducing repeated layout, not a safe new chunk size.
+  Neither experiment ships.
+
+The profiling results explain substantial time on Linux. The same
+40 seconds on Windows for main and #85 rules out a new slowdown caused
+by #85 in that comparison. Only a Windows profile can attribute the
+time on that machine. Look for splitPage, isOver and getClientRects
+versus docx-preview loading and matchWordLines. If splitting dominates,
+measure a smaller live row set next. If loading or text metrics dominate,
+a queue change alone cannot address the main cost.
+
+## Windows checks for this branch
+
+Use the same Release inspector, Chromium, verified corpus and seed 802
+split as for #85. Check out this branch and leave LEANDOC_ASSETS unset.
+Use the existing longer fake-host wait on this PC or the supplied Node
+preload for the two reader probes. Leave macros and link updates off.
+The following uses a fresh output folder at the repository root.
+
+```powershell
+$p = (Resolve-Path tests/reader/parity).Path
+$d = (Resolve-Path tests/parity-corpus/cache).Path
+$out = (New-Item -ItemType Directory word-86-results).FullName
+& "$p/word-rows.ps1" -File "$d/poi-bug65649.docx" -Table 20 > "$out/rows20.txt"
+& "$p/word-paragraphs.ps1" -File (Resolve-Path word-followup/contents-tab-check.docx).Path -Out "$out/tabs.json"
+$docs = Get-ChildItem tests/parity-corpus/cache/*.docx | ForEach-Object { "tests/parity-corpus/cache/$($_.Name)" }
+node --import ./word-followup/long-probe.mjs "$p/probe.mjs" "$out/reader.json" @docs
+$env:LEANDOC_PROFILE = '1'
+try {
+    node --import ./word-followup/long-probe.mjs "$p/perf-probe.mjs" "$d/poi-bug65649.docx" *> "$out/poi-profile.txt"
+} finally {
+    Remove-Item Env:LEANDOC_PROFILE
+}
+```
+
+The supplementary kit contains the synthetic document and a preload
+that extends just the fake host's 30-second render wait to 120 seconds
+in its Node process. The scores with Calibri for #86 and the Windows
+speed and memory comparison remain unmeasured. For the latter alternate
+main and this branch on the 1,000-page report with profiling off and
+LEANDOC_MEM enabled.
