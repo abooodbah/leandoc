@@ -1660,16 +1660,19 @@
     };
   }
 
-  // Whether a row's own height (w:trHeight) fits above the foot of the page.
-  function heightFits(row, over) {
+  // A minimum that will fit on a fresh page should move there whole.
+  // If even a full page is too short, let the text itself split.
+  function moveForHeight(row, over, plans) {
     var height = /^([\d.]+)pt$/.exec(row.style.height || "");
-    var rects = row.getClientRects();
-    if (!height || !rects.length || !(over.limit > -Infinity)) {
-      return true;
+    if (!height || !(over.limit > -Infinity)) {
+      return false;
     }
+    var first = row.getClientRects()[0];
     var article = row.closest("article");
-    var end = Math.max(over.limit + 0.5, article ? article.getBoundingClientRect().bottom : -Infinity);
-    return rects[0].top + parseFloat(height[1]) * 4 / 3 <= end;
+    var box = article && article.getBoundingClientRect();
+    var end = Math.max(over.limit + 0.5, box ? box.bottom : -Infinity);
+    var minimum = parseFloat(height[1]) * 4 / 3;
+    return first && first.top + minimum > end && (!box || minimum <= end - box.top || !linesMove(plans));
   }
 
   // Moves the lines of each cell past the page into a copy of the row and
@@ -1901,16 +1904,15 @@
     // A row split where Word began its page inside it ends at that line;
     // the foot rules below are for rows the reader splits itself.
     var rowOver = over;
-    if (!line && plans && linesMove(plans)) {
+    if (!line && plans && moveForHeight(rows[first], over, plans)) {
+      // Dropping the minimum from the first fragment and keeping it
+      // on the second made a row taller than its contents on two pages.
+      plans = null;
+    } else if (!line && plans && linesMove(plans)) {
       rowOver = rowFootTest(rows[first], over);
       if (rowOver !== over) {
         plans = rowSplit(rows[first], rowOver);
       }
-    } else if (!line && plans && !heightFits(rows[first], over)) {
-      // Its lines all fit and its height does not: split, it left an empty
-      // copy as tall as itself on the next page and its own foot in the
-      // overflow column. It moves whole, as Word moves it.
-      plans = null;
     }
     var from = first;
     if (!plans && first === headerRows) {
