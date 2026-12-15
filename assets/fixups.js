@@ -2795,6 +2795,14 @@
       afterSection = !!block.sectionProps && nextSectionType.get(block) !== "continuous";
       afterPageBreak = !!found && found.kind === "page" &&
         !shows(found.inner.slice(found.at + 1).concat(children.slice(found.child + 1)));
+      // docx-preview copies a paragraph onto the next page if a run
+      // follows its manual break. Formatting alone needs no new line.
+      if (afterPageBreak && found.at === found.inner.length - 1 &&
+          children.slice(found.child + 1).every(function (run) {
+            return run.type === "run" && !(run.children && run.children.length);
+          })) {
+        children.length = found.child + 1;
+      }
       // docx-preview starts a page at a section break only where the page
       // size changes; in Word every section but a continuous one starts on a
       // new page, so such sections ran on from each other. A page break at
