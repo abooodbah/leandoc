@@ -6530,3 +6530,19 @@ test("a row with overflowing text moves whole if its minimum height needs a new 
     assert.deepEqual(counts, [0, 6]);
   });
 });
+
+test("a minimum height taller than an entire page still allows the text to continue", async () => {
+  await withHost({}, async (host) => {
+    const line = '<w:p><w:pPr><w:spacing w:line="360" w:lineRule="exact"/></w:pPr><w:r><w:t>Entry</w:t></w:r></w:p>';
+    const body = `<w:tbl><w:tblPr><w:tblW w:w="9360" w:type="dxa"/></w:tblPr>
+      <w:tblGrid><w:gridCol w:w="9360"/></w:tblGrid><w:tr><w:trPr>
+      <w:trHeight w:val="15000" w:hRule="atLeast"/></w:trPr><w:tc>${line.repeat(45)}</w:tc></w:tr></w:tbl>`;
+    const fixture = await makeBodyDocx(body);
+    await host.openDocument({ ...fixture, fileName: "oversized-minimum.docx" });
+    const counts = await host.page.evaluate(() => Array.from(document.querySelectorAll("#docBody section.docx"),
+      (page) => page.querySelectorAll("td p").length));
+    assert.equal(counts.length, 2);
+    assert.ok(counts.every((count) => count > 0 && count <= 36));
+    assert.equal(counts[0] + counts[1], 45);
+  });
+});
