@@ -39,6 +39,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.6.2" date="2026-12-15">
+      <description>
+        <p>Page view starts more pages where Word does in long documents: headings, nested tables, table rows, contents lines with tabs, page breaks and letter spacing follow Word more closely.</p>
+      </description>
+    </release>
     <release version="0.6.1" date="2026-12-09">
       <description>
         <p>A fix for the macOS app: it now opens the window where you left it, at the same size, on the same display.</p>
