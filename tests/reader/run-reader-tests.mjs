@@ -6514,3 +6514,62 @@ test("a right stop before a nearer left stop wraps the page number unless a hang
     ]);
   });
 });
+
+test("a row with overflowing text moves whole if its minimum height needs a new page", async () => {
+  await withHost({}, async (host) => {
+    const line = (text) => `<w:p><w:pPr><w:spacing w:line="360" w:lineRule="exact"/></w:pPr>
+      <w:r><w:t>${text}</w:t></w:r></w:p>`;
+    // Four of the row's six lines fit. The row needs at least 108 pt.
+    const body = line("Opening").repeat(32) + `<w:tbl><w:tblPr><w:tblW w:w="9360" w:type="dxa"/></w:tblPr>
+      <w:tblGrid><w:gridCol w:w="9360"/></w:tblGrid><w:tr><w:trPr>
+      <w:trHeight w:val="2160" w:hRule="atLeast"/></w:trPr><w:tc>${line("Entry").repeat(6)}</w:tc></w:tr></w:tbl>`;
+    const fixture = await makeBodyDocx(body);
+    await host.openDocument({ ...fixture, fileName: "minimum-row.docx" });
+    const counts = await host.page.evaluate(() => Array.from(document.querySelectorAll("#docBody section.docx"),
+      (page) => page.querySelectorAll("td p").length));
+    assert.deepEqual(counts, [0, 6]);
+  });
+});
+
+test("a minimum height taller than an entire page still allows the text to continue", async () => {
+  await withHost({}, async (host) => {
+    const line = '<w:p><w:pPr><w:spacing w:line="360" w:lineRule="exact"/></w:pPr><w:r><w:t>Entry</w:t></w:r></w:p>';
+    const body = `<w:tbl><w:tblPr><w:tblW w:w="9360" w:type="dxa"/></w:tblPr>
+      <w:tblGrid><w:gridCol w:w="9360"/></w:tblGrid><w:tr><w:trPr>
+      <w:trHeight w:val="15000" w:hRule="atLeast"/></w:trPr><w:tc>${line.repeat(45)}</w:tc></w:tr></w:tbl>`;
+    const fixture = await makeBodyDocx(body);
+    await host.openDocument({ ...fixture, fileName: "oversized-minimum.docx" });
+    const counts = await host.page.evaluate(() => Array.from(document.querySelectorAll("#docBody section.docx"),
+      (page) => page.querySelectorAll("td p").length));
+    assert.equal(counts.length, 2);
+    assert.ok(counts.every((count) => count > 0 && count <= 36));
+    assert.equal(counts[0] + counts[1], 45);
+  });
+});
+
+test("a standalone manual break after a full page does not spill onto a blank page", async () => {
+  await withHost({}, async (host) => {
+    const line = '<w:p><w:pPr><w:spacing w:line="360" w:lineRule="exact"/></w:pPr><w:r><w:t>Line</w:t></w:r></w:p>';
+    const manual = '<w:p><w:r><w:br w:type="page"/></w:r><w:r><w:rPr><w:rtl w:val="0"/></w:rPr></w:r></w:p>';
+    const body = line.repeat(36) + manual + '<w:p><w:r><w:t>Next</w:t></w:r></w:p>' +
+      manual + manual + '<w:p><w:r><w:t>End</w:t></w:r></w:p>';
+    const fixture = await makeBodyDocx(body);
+    await host.openDocument({ ...fixture, fileName: "standalone-break.docx" });
+    const texts = await host.page.evaluate(() => Array.from(document.querySelectorAll("#docBody section.docx"),
+      (page) => page.querySelector("article").textContent.trim()));
+    assert.deepEqual(texts, ["Line".repeat(36), "Next", "", "End"]);
+  });
+});
+
+test("a kept title after a standalone manual break starts at the body top", async () => {
+  await withHost({}, async (host) => {
+    const heading = '<w:p><w:pPr><w:keepNext/><w:keepLines/><w:spacing w:before="360"/></w:pPr><w:r><w:t>Title</w:t></w:r></w:p>';
+    const numbered = heading.replace('<w:spacing', '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr><w:spacing');
+    const hard = '<w:p><w:r><w:br w:type="page"/></w:r></w:p>';
+    const fixture = await makeBodyDocx(heading + hard + heading + '<w:p/>' + hard + numbered + '<w:p/>');
+    await host.openDocument({ ...fixture, fileName: "break-heading.docx" });
+    const tops = await host.page.evaluate(() => Array.from(document.querySelectorAll("#docBody article"),
+      (a) => Math.round(a.firstElementChild.getBoundingClientRect().top - a.getBoundingClientRect().top)));
+    assert.deepEqual(tops, [24, 0, 24]);
+  });
+});
