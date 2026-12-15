@@ -2226,6 +2226,11 @@
       if (getAttr(properties && childNamed(properties, "tblLayout"), "type") === "fixed") {
         modelTables[position].cssStyle = modelTables[position].cssStyle || {};
         modelTables[position].cssStyle["table-layout"] = "fixed";
+        // Fixed columns cannot widen when body text is unkerned. Keep
+        // their previous pair spacing so a near-full line stays put.
+        if (modelBody.cssStyle && modelBody.cssStyle["font-kerning"] === "none") {
+          modelTables[position].cssStyle["font-kerning"] = "auto";
+        }
         fixed += 1;
       }
     });
