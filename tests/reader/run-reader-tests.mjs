@@ -6605,3 +6605,15 @@ test("explicit kerning in a run or style keeps the browser's pair positioning", 
     });
   }
 });
+
+test("a list marker's kerning setting does not tighten unrelated body text", async () => {
+  await withHost({}, async (host) => {
+    const fixture = await makeNumberedDocx({ centred: true, kernLabel: true });
+    await host.openDocument({ ...fixture, fileName: "kern-label.docx" });
+    const kerning = await host.page.evaluate(() => {
+      const heading = document.querySelector("#docBody article p.docx_heading1");
+      return [getComputedStyle(heading, "::before").fontKerning, getComputedStyle(heading.nextElementSibling).fontKerning];
+    });
+    assert.deepEqual(kerning, ["auto", "none"]);
+  });
+});
