@@ -4683,6 +4683,15 @@
           label.start + (line.left - labelTab.left + label.past) / item.info.perPoint :
           (line.left - tabOrigin(item, line)) / item.info.perPoint;
         var stop = nextTabStop(item.info, x);
+        // If the previous field reached the last right stop and the
+        // next default stop leaves no room for text, the tab itself
+        // wraps. Measure it from the new line, not the old field's end.
+        if (item.lastRight && Math.abs(x - item.lastRight) <= TAB_SLACK &&
+            stop.position >= item.info.right - TAB_SLACK) {
+          x = item.info.margin / item.info.perPoint;
+          stop = nextTabStop(item.info, x);
+        }
+        item.lastRight = stop.kind === "r" && stop.position === item.info.last ? stop.position : 0;
         var width = stop.position - x;
         var field = "";
         if (stop.kind !== "l") {

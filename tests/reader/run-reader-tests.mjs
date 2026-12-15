@@ -6452,3 +6452,65 @@ test("a two-line paragraph can split one line each way when its style disables w
     assert.deepEqual(parts, ["First line", "Second line"]);
   });
 });
+
+test("a formatting-only run after a manual page break does not add a blank paragraph", async () => {
+  await withHost({}, async (host) => {
+    const pageBreak = '<w:r><w:br w:type="page"/></w:r>';
+    const emptyRun = '<w:r><w:rPr><w:rtl w:val="0"/></w:rPr></w:r>';
+    const body = `<w:p><w:r><w:t>Before</w:t></w:r></w:p><w:p>${pageBreak}${emptyRun}</w:p>
+      <w:p><w:r><w:t>Contents</w:t></w:r></w:p><w:p>${pageBreak}${emptyRun}<w:r><w:t>After</w:t></w:r></w:p>
+      <w:p>${pageBreak}</w:p><w:p/><w:p><w:r><w:t>After blank</w:t></w:r></w:p>`;
+    const fixture = await makeBodyDocx(body);
+    await host.openDocument({ ...fixture, fileName: "break-runs.docx" });
+    const starts = await host.page.evaluate(() => Array.from(document.querySelectorAll("#docBody section.docx"),
+      (page) => page.querySelector("article").firstElementChild.textContent));
+    assert.deepEqual(starts, ["Before", "Contents", "After", ""]);
+  });
+});
+
+test("a larger tab-only run does not raise a contents line, but larger text does", async () => {
+  await withHost({}, async (host) => {
+    const entry = (size, text) => `<w:p><w:pPr><w:tabs><w:tab w:val="right" w:pos="9360"/></w:tabs>
+      <w:spacing w:line="288" w:lineRule="auto"/></w:pPr>
+      <w:r><w:t>Title</w:t></w:r><w:r><w:rPr><w:sz w:val="${size}"/></w:rPr>${text}<w:tab/></w:r>
+      <w:r><w:t>5</w:t></w:r></w:p>`;
+    const fixture = await makeBodyDocx(entry(22, "") + entry(24, "") + entry(24, "<w:t> text</w:t>") + entry(16, ""));
+    await host.openDocument({ ...fixture, fileName: "tab-size.docx" });
+    const [normal, tab, text] = await host.page.evaluate(() => Array.from(document.querySelectorAll("#docBody article p"),
+      (p) => p.getBoundingClientRect().height));
+    assert.equal(tab, normal);
+    const smaller = await host.page.evaluate(() =>
+      getComputedStyle(document.querySelector("#docBody article p:last-child .ld-tab")).fontSize);
+    assert.ok(Math.abs(parseFloat(smaller) * 0.75 - 8) < 0.01, `the 8 pt tab stays small: ${smaller}`);
+    assert.ok(text > normal, `larger text raised the line from ${normal} to ${text}`);
+  });
+});
+
+test("a right stop before a nearer left stop wraps the page number unless a hanging indent comes first", async () => {
+  await withHost({}, async (host) => {
+    const left = '<w:tab w:val="left" w:pos="960"/>';
+    const entry = (rightFirst, hanging, position = 9360) => {
+      const right = `<w:tab w:val="right" w:pos="${position}"/>`;
+      const indent = hanging ? 'w:left="450" w:hanging="450"' : 'w:left="360"';
+      return `<w:p><w:pPr><w:tabs>${rightFirst ? right + left : left + right}</w:tabs>
+        <w:ind ${indent}/></w:pPr><w:r><w:t>1.4</w:t><w:tab/><w:t>Scope</w:t><w:tab/><w:t>8</w:t></w:r></w:p>`;
+    };
+    const body = entry(true, false) + entry(false, false) + entry(true, true) + entry(false, true) +
+      entry(true, false, 9000) + entry(false, false, 9000);
+    const fixture = await makeBodyDocx(body);
+    await host.openDocument({ ...fixture, fileName: "ordered-stops.docx" });
+    const positions = await host.page.evaluate(() => Array.from(document.querySelectorAll("#docBody article p"), (p) => {
+      const [first, last] = Array.from(p.querySelectorAll(".ld-tab"), (tab) => tab.getBoundingClientRect());
+      const number = document.createRange();
+      number.selectNodeContents(p.lastElementChild.lastChild);
+      const box = number.getBoundingClientRect();
+      return [first.width > 300, last.top > first.top + 5, Math.round((p.getBoundingClientRect().right - box.right) * 0.75)];
+    }));
+    // The last pair's stop is 18 pt inside the margin. The final tab
+    // wraps with its number and still aligns it to that stop.
+    assert.deepEqual(positions, [
+      [true, true, 0], [false, false, 0], [false, false, 0], [false, false, 0],
+      [true, true, 18], [false, false, 18]
+    ]);
+  });
+});

@@ -1851,6 +1851,12 @@
           return;
         }
         if (child.type === "tab") {
+          // A tab alone should not raise the line above the text size
+          // set by fitParagraphsToRuns. Keep smaller tabs and mixed runs.
+          var size = parent.cssStyle && parent.cssStyle["font-size"];
+          if (parent.type === "run" && parent.children.length === 1 && /^\d+(?:\.\d+)?pt$/.test(size)) {
+            parent.cssStyle["font-size"] = "min(1em, " + size + ")";
+          }
           parent.children[index] = { type: "run", className: TAB_CLASS, children: [{ type: "text", text: "\u2003" }] };
           found = true;
           marked += 1;
@@ -2024,6 +2030,14 @@
       var styled = styleStops(element.styleName);
       var stops = mergeTabStops(element.numbering ? overlayTabStops(styled, ownLevel) : overlayTabStops(ownLevel, styled),
         element.tabs);
+      // Word takes the first applicable direct stop in file order.
+      // A nearer left stop listed after a right stop cannot win. The
+      // hanging indent is still an implicit stop in tabParagraph.
+      if (element.tabs && element.tabs.length === 2 && element.tabs[0].style === "right" &&
+          element.tabs[1].style === "left" && stops.length === 2 &&
+          stops[0].kind === "r" && stops[1].kind === "l" && stops[0].twips > stops[1].twips) {
+        stops.pop();
+      }
       var token = tabStopsToken(stops);
       if (token) {
         addClass(element, token);
@@ -2795,6 +2809,14 @@
       afterSection = !!block.sectionProps && nextSectionType.get(block) !== "continuous";
       afterPageBreak = !!found && found.kind === "page" &&
         !shows(found.inner.slice(found.at + 1).concat(children.slice(found.child + 1)));
+      // docx-preview copies a paragraph onto the next page if a run
+      // follows its manual break. Formatting alone needs no new line.
+      if (afterPageBreak && found.child + 1 < children.length && found.at === found.inner.length - 1 &&
+          children.slice(found.child + 1).every(function (run) {
+            return run.type === "run" && !(run.children && run.children.length);
+          })) {
+        children.length = found.child + 1;
+      }
       // docx-preview starts a page at a section break only where the page
       // size changes; in Word every section but a continuous one starts on a
       // new page, so such sections ran on from each other. A page break at
