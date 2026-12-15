@@ -2823,6 +2823,15 @@
           !block.numbering && !block.sectionProps && children[0].type === "run") {
         block.cssStyle = block.cssStyle || {};
         block.cssStyle.display = "none";
+        // For a directly spaced, unnumbered title the standalone
+        // break already separates it from the previous text. Leave
+        // list spacing, inherited margins and inline breaks alone.
+        var title = blocks[index + 1];
+        if (title && title.type === "paragraph" && !title.numbering && title.cssStyle &&
+            parseFloat(title.cssStyle["margin-top"]) > 0 && /\bld-keep-next\b/.test(title.className) &&
+            /\bld-keep-lines\b/.test(title.className) && !/\bld-auto-top\b/.test(title.className)) {
+          title.cssStyle["margin-top"] = "0pt";
+        }
       }
       // docx-preview starts a page at a section break only where the page
       // size changes; in Word every section but a continuous one starts on a
