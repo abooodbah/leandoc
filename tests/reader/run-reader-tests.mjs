@@ -6573,3 +6573,35 @@ test("a kept title after a standalone manual break starts at the body top", asyn
     assert.deepEqual(tops, [24, 0, 24]);
   });
 });
+
+test("the default does not kern pairs when there is no kern threshold", async () => {
+  await withHost({}, async (host) => {
+    const text = '<w:p><w:r><w:rPr><w:sz w:val="48"/></w:rPr><w:t>AVAVAV</w:t></w:r></w:p>';
+    const fixture = await makeBodyDocx(text);
+    await host.openDocument({ ...fixture, fileName: "kerning.docx" });
+    const widths = await host.page.evaluate(() => {
+      const word = document.querySelector("#docBody article p span");
+      const width = word.getBoundingClientRect().width;
+      word.style.fontKerning = "none";
+      return [width, word.getBoundingClientRect().width];
+    });
+    assert.equal(widths[0], widths[1]);
+  });
+});
+
+test("explicit kerning in a run or style keeps the browser's pair positioning", async () => {
+  const kern = '<w:kern w:val="2"/>';
+  const run = (properties) => `<w:r><w:rPr>${properties}<w:sz w:val="48"/></w:rPr><w:t>AVAVAV</w:t></w:r>`;
+  const style = `<w:style w:type="paragraph" w:styleId="Pairs"><w:name w:val="Pairs"/>
+    <w:rPr>${kern}</w:rPr></w:style>`;
+  const direct = await makeBodyDocx(`<w:p>${run(kern)}</w:p>`);
+  const styled = await makeBodyDocx(`<w:p><w:pPr><w:pStyle w:val="Pairs"/></w:pPr>${run("")}</w:p>`,
+    { styles: makeStyles(style) });
+  for (const fixture of [direct, styled]) {
+    await withHost({}, async (host) => {
+      await host.openDocument({ ...fixture, fileName: "kern-threshold.docx" });
+      assert.notEqual(await host.page.evaluate(() =>
+        getComputedStyle(document.querySelector("#docBody article p span")).fontKerning), "none");
+    });
+  }
+});
