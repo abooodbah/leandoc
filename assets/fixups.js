@@ -2817,6 +2817,13 @@
           })) {
         children.length = found.child + 1;
       }
+      // docx-preview has already ended the page at the break. A line
+      // for the break alone can overflow onto a second, empty page.
+      if (afterPageBreak && children.length === 1 && found.inner.length === 1 &&
+          !block.numbering && !block.sectionProps && children[0].type === "run") {
+        block.cssStyle = block.cssStyle || {};
+        block.cssStyle.display = "none";
+      }
       // docx-preview starts a page at a section break only where the page
       // size changes; in Word every section but a continuous one starts on a
       // new page, so such sections ran on from each other. A page break at
