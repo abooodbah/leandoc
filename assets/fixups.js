@@ -2030,6 +2030,14 @@
       var styled = styleStops(element.styleName);
       var stops = mergeTabStops(element.numbering ? overlayTabStops(styled, ownLevel) : overlayTabStops(ownLevel, styled),
         element.tabs);
+      // Word takes the first applicable direct stop in file order.
+      // A nearer left stop listed after a right stop cannot win. The
+      // hanging indent is still an implicit stop in tabParagraph.
+      if (element.tabs && element.tabs.length === 2 && element.tabs[0].style === "right" &&
+          element.tabs[1].style === "left" && stops.length === 2 &&
+          stops[0].kind === "r" && stops[1].kind === "l" && stops[0].twips > stops[1].twips) {
+        stops.pop();
+      }
       var token = tabStopsToken(stops);
       if (token) {
         addClass(element, token);
