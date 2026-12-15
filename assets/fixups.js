@@ -2811,7 +2811,7 @@
         !shows(found.inner.slice(found.at + 1).concat(children.slice(found.child + 1)));
       // docx-preview copies a paragraph onto the next page if a run
       // follows its manual break. Formatting alone needs no new line.
-      if (afterPageBreak && found.at === found.inner.length - 1 &&
+      if (afterPageBreak && found.child + 1 < children.length && found.at === found.inner.length - 1 &&
           children.slice(found.child + 1).every(function (run) {
             return run.type === "run" && !(run.children && run.children.length);
           })) {
