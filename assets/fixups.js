@@ -3210,6 +3210,16 @@
     var xmlRoot = xmlDocument && (xmlDocument.documentElement || xmlDocument.firstElementChild);
     var xmlBody = xmlRoot ? childNamed(xmlRoot, "body") : null;
     var modelBody = doc.documentPart && doc.documentPart.body;
+    // Word leaves pairs unkerned unless w:kern supplies a size threshold.
+    // Chrome's automatic kerning can pull a word onto the previous line.
+    // Leave documents with explicit run or style thresholds alone.
+    if (modelBody && xmlBody && doc.parts && !doc.parts.some(function (part) {
+      var root = partRoot(part);
+      return root && root.getElementsByTagNameNS("*", "kern")[0];
+    })) {
+      modelBody.cssStyle = modelBody.cssStyle || {};
+      modelBody.cssStyle["font-kerning"] = "none";
+    }
     stats.fixedTables = fixTableLayouts(modelBody, xmlBody);
     // The mark's size reaches only the paragraph's own font, and so its runs
     // keep theirs only when a docDefaults rule sizes every span.
