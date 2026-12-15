@@ -3213,12 +3213,21 @@
     // Word leaves pairs unkerned unless w:kern supplies a size threshold.
     // Chrome's automatic kerning can pull a word onto the previous line.
     // Leave documents with explicit run or style thresholds alone.
-    if (modelBody && xmlBody && doc.parts && !doc.parts.some(function (part) {
+    function hasKerning(part) {
       var root = partRoot(part);
       return root && root.getElementsByTagNameNS("*", "kern")[0];
+    }
+    if (modelBody && xmlBody && doc.parts && !doc.parts.some(function (part) {
+      return part !== doc.numberingPart && hasKerning(part);
     })) {
       modelBody.cssStyle = modelBody.cssStyle || {};
       modelBody.cssStyle["font-kerning"] = "none";
+      // Numbering run properties apply to the generated labels only.
+      if (hasKerning(doc.numberingPart)) {
+        (numberings || []).forEach(function (level) {
+          level.rStyle["font-kerning"] = "auto";
+        });
+      }
     }
     stats.fixedTables = fixTableLayouts(modelBody, xmlBody);
     // The mark's size reaches only the paragraph's own font, and so its runs
