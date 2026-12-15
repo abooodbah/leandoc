@@ -6617,3 +6617,26 @@ test("a list marker's kerning setting does not tighten unrelated body text", asy
     assert.deepEqual(kerning, ["auto", "none"]);
   });
 });
+
+test("a fixed table keeps its pair spacing when body text is unkerned", async () => {
+  await withHost({}, async (host) => {
+    // The final word of an italic instruction can spill to another line
+    // if a fixed column inherits the body's wider letter pairs.
+    const line = '<w:p><w:r><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/><w:i/><w:sz w:val="22"/></w:rPr>' +
+      '<w:t>Testing Testing Testing RET.</w:t></w:r></w:p>';
+    const table = `<w:tbl><w:tblPr><w:tblW w:w="2800" w:type="dxa"/><w:tblLayout w:type="fixed"/>
+      <w:tblCellMar><w:left w:w="0" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPr>
+      <w:tblGrid><w:gridCol w:w="2800"/></w:tblGrid><w:tr><w:tc>${line}</w:tc></w:tr></w:tbl>`;
+    const fixture = await makeBodyDocx(line + table);
+    await host.openDocument({ ...fixture, fileName: "fixed-kerning.docx" });
+    const result = await host.page.evaluate(() => {
+      const cell = document.querySelector("#docBody article td p");
+      const lines = () => Math.round(cell.getBoundingClientRect().height / parseFloat(getComputedStyle(cell).lineHeight));
+      const body = document.querySelector("#docBody article > p span");
+      const initial = lines();
+      cell.style.fontKerning = "none";
+      return [getComputedStyle(body).fontKerning, initial, lines()];
+    });
+    assert.deepEqual(result, ["none", 1, 2]);
+  });
+});
