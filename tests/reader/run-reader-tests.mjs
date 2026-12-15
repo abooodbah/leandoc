@@ -6573,3 +6573,70 @@ test("a kept title after a standalone manual break starts at the body top", asyn
     assert.deepEqual(tops, [24, 0, 24]);
   });
 });
+
+test("the default does not kern pairs when there is no kern threshold", async () => {
+  await withHost({}, async (host) => {
+    const text = '<w:p><w:r><w:rPr><w:sz w:val="48"/></w:rPr><w:t>AVAVAV</w:t></w:r></w:p>';
+    const fixture = await makeBodyDocx(text);
+    await host.openDocument({ ...fixture, fileName: "kerning.docx" });
+    const widths = await host.page.evaluate(() => {
+      const word = document.querySelector("#docBody article p span");
+      const width = word.getBoundingClientRect().width;
+      word.style.fontKerning = "none";
+      return [width, word.getBoundingClientRect().width];
+    });
+    assert.equal(widths[0], widths[1]);
+  });
+});
+
+test("explicit kerning in a run or style keeps the browser's pair positioning", async () => {
+  const kern = '<w:kern w:val="2"/>';
+  const run = (properties) => `<w:r><w:rPr>${properties}<w:sz w:val="48"/></w:rPr><w:t>AVAVAV</w:t></w:r>`;
+  const style = `<w:style w:type="paragraph" w:styleId="Pairs"><w:name w:val="Pairs"/>
+    <w:rPr>${kern}</w:rPr></w:style>`;
+  const direct = await makeBodyDocx(`<w:p>${run(kern)}</w:p>`);
+  const styled = await makeBodyDocx(`<w:p><w:pPr><w:pStyle w:val="Pairs"/></w:pPr>${run("")}</w:p>`,
+    { styles: makeStyles(style) });
+  for (const fixture of [direct, styled]) {
+    await withHost({}, async (host) => {
+      await host.openDocument({ ...fixture, fileName: "kern-threshold.docx" });
+      assert.notEqual(await host.page.evaluate(() =>
+        getComputedStyle(document.querySelector("#docBody article p span")).fontKerning), "none");
+    });
+  }
+});
+
+test("a list marker's kerning setting does not tighten unrelated body text", async () => {
+  await withHost({}, async (host) => {
+    const fixture = await makeNumberedDocx({ centred: true, kernLabel: true });
+    await host.openDocument({ ...fixture, fileName: "kern-label.docx" });
+    const kerning = await host.page.evaluate(() => {
+      const heading = document.querySelector("#docBody article p.docx_heading1");
+      return [getComputedStyle(heading, "::before").fontKerning, getComputedStyle(heading.nextElementSibling).fontKerning];
+    });
+    assert.deepEqual(kerning, ["auto", "none"]);
+  });
+});
+
+test("a fixed table keeps its pair spacing when body text is unkerned", async () => {
+  await withHost({}, async (host) => {
+    // The final word of an italic instruction can spill to another line
+    // if a fixed column inherits the body's wider letter pairs.
+    const line = '<w:p><w:r><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/><w:i/><w:sz w:val="22"/></w:rPr>' +
+      '<w:t>Testing Testing Testing RET.</w:t></w:r></w:p>';
+    const table = `<w:tbl><w:tblPr><w:tblW w:w="2800" w:type="dxa"/><w:tblLayout w:type="fixed"/>
+      <w:tblCellMar><w:left w:w="0" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPr>
+      <w:tblGrid><w:gridCol w:w="2800"/></w:tblGrid><w:tr><w:tc>${line}</w:tc></w:tr></w:tbl>`;
+    const fixture = await makeBodyDocx(line + table);
+    await host.openDocument({ ...fixture, fileName: "fixed-kerning.docx" });
+    const result = await host.page.evaluate(() => {
+      const cell = document.querySelector("#docBody article td p");
+      const lines = () => Math.round(cell.getBoundingClientRect().height / parseFloat(getComputedStyle(cell).lineHeight));
+      const body = document.querySelector("#docBody article > p span");
+      const initial = lines();
+      cell.style.fontKerning = "none";
+      return [getComputedStyle(body).fontKerning, initial, lines()];
+    });
+    assert.deepEqual(result, ["none", 1, 2]);
+  });
+});

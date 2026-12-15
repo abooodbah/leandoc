@@ -124,7 +124,7 @@ const PLAIN_WRAPPED = [titleCase(words(1, 15)), titleCase(words(2, 16)), titleCa
 const CAPS_WRAPPED = [0, 1, 2, 3, 4, 5, 6, 7].map((count) => titleCase(words(5, 11)) + " W" + "i".repeat(10 + count))
   .concat(["Phase 2-B, Rev. 3.1 (Draft) Notes"]);
 
-export async function makeNumberedDocx({ offPage = false, morePages = 0, centred = false, wrapped = false } = {}) {
+export async function makeNumberedDocx({ offPage = false, morePages = 0, centred = false, wrapped = false, kernLabel = false } = {}) {
   const body = [];
   if (centred) {
     ["Introduction", "Method", "Results", "Outlook"].forEach((title, index) => {
@@ -182,7 +182,10 @@ export async function makeNumberedDocx({ offPage = false, morePages = 0, centred
     '<w:ind w:firstLine="0"/><w:jc w:val="center"/><w:outlineLvl w:val="0"/>') : STYLES;
   zip.file("word/styles.xml", styles, options);
   zip.file("word/settings.xml", SETTINGS, options);
-  zip.file("word/numbering.xml", NUMBERING, options);
+  const numbering = kernLabel
+    ? NUMBERING.replace("</w:lvl>", '<w:rPr><w:kern w:val="2"/></w:rPr></w:lvl>')
+    : NUMBERING;
+  zip.file("word/numbering.xml", numbering, options);
   // offPage: the header's right indent is -108 pt, 36 pt past the paper's
   // edge, so its right-aligned number is off the page. Word prints none.
   const indent = offPage ? `<w:ind w:right="-2160" w:firstLine="0"/>` : "";

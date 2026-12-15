@@ -2226,6 +2226,11 @@
       if (getAttr(properties && childNamed(properties, "tblLayout"), "type") === "fixed") {
         modelTables[position].cssStyle = modelTables[position].cssStyle || {};
         modelTables[position].cssStyle["table-layout"] = "fixed";
+        // Fixed columns cannot widen when body text is unkerned. Keep
+        // their previous pair spacing so a near-full line stays put.
+        if (modelBody.cssStyle && modelBody.cssStyle["font-kerning"] === "none") {
+          modelTables[position].cssStyle["font-kerning"] = "auto";
+        }
         fixed += 1;
       }
     });
@@ -3210,6 +3215,25 @@
     var xmlRoot = xmlDocument && (xmlDocument.documentElement || xmlDocument.firstElementChild);
     var xmlBody = xmlRoot ? childNamed(xmlRoot, "body") : null;
     var modelBody = doc.documentPart && doc.documentPart.body;
+    // Word leaves pairs unkerned unless w:kern supplies a size threshold.
+    // Chrome's automatic kerning can pull a word onto the previous line.
+    // Leave documents with explicit run or style thresholds alone.
+    function hasKerning(part) {
+      var root = partRoot(part);
+      return root && root.getElementsByTagNameNS("*", "kern")[0];
+    }
+    if (modelBody && xmlBody && doc.parts && !doc.parts.some(function (part) {
+      return part !== doc.numberingPart && hasKerning(part);
+    })) {
+      modelBody.cssStyle = modelBody.cssStyle || {};
+      modelBody.cssStyle["font-kerning"] = "none";
+      // Numbering run properties apply to the generated labels only.
+      if (hasKerning(doc.numberingPart)) {
+        (numberings || []).forEach(function (level) {
+          level.rStyle["font-kerning"] = "auto";
+        });
+      }
+    }
     stats.fixedTables = fixTableLayouts(modelBody, xmlBody);
     // The mark's size reaches only the paragraph's own font, and so its runs
     // keep theirs only when a docDefaults rule sizes every span.
