@@ -109,6 +109,13 @@ Decisions taken here (the owner can change them):
   `$XDG_CONFIG_HOME/leandoc/settings.ini` group `[Reader]`, macOS
   `NSUserDefaults` (`LeanDocTheme`, `LeanDocPageColor`).
 
+## LeanDoc 0.6.2
+
+- The 0.6.2 version bump: page view follows Word's page breaks more often
+  (#85, #86, #87, #88, #89); a patch release, since it changes layout and
+  adds no feature. Then the release tag, the Store package workflow for the
+  tag, and the post-release pull request.
+
 ## LeanDoc 0.6.1
 
 - The 0.6.1 version bump: the macOS window opens where it was left (#77,

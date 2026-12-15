@@ -3,6 +3,19 @@
 All notable LeanDoc changes are recorded here. The project follows semantic
 versioning.
 
+## [0.6.2] - 2026-12-15
+
+### Changed
+
+- Page view follows Word's page breaks more often in long documents:
+  headings and tables inside tables (#86), merged table columns (#85),
+  contents tabs and dot leaders (#87), standalone page breaks and the space
+  around them (#87, #88), minimum row heights on a new page (#88), and
+  letter-pair kerning, which stays off unless the document asks for it (#89).
+  Without Calibri installed, Calibri text takes about Word's width (#85).
+  On 38 public documents on Windows with Calibri, 624 of 977 tuned and 253
+  of 319 held-out page starts match Word, up from 583 and 243 in 0.6.1.
+
 ## [0.6.1] - 2026-12-09
 
 ### Fixed
