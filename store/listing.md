@@ -7,7 +7,7 @@ Paste each field into Partner Center > your app > Submission > Store listings > 
 - Product name (reserve this exact name): LeanDoc Word Viewer (reserved in Partner Center; the MSIX manifest DisplayName is set to it, and the package identity, executable and window title stay LeanDoc)
 - Publisher display name: Lean Apps Studio
 - Short title (50 characters or fewer): LeanDoc Word Viewer
-- Version in this pack: 0.6.0 (package version 0.6.0.0)
+- Version in this pack: 0.6.2 (package version 0.6.2.0)
 - File types it shows as pages: Word documents (.docx, .docm, .dotx, .dotm). OpenDocument text (.odt) opens in the reading view. Older .doc files and .rtf are not shown: they open to a page that offers your editor
 
 ## Short description
@@ -66,7 +66,7 @@ LeanDoc draws pages with the Microsoft Edge WebView2 runtime that Windows alread
 
 ## What's new in this version
 
-LeanDoc now opens OpenDocument text (.odt) files in the reading view, with headings, paragraphs, bold, italic and underlined text, lists, tables, pictures, links and footnotes. Macros and scripts never run, and nothing the file points to is fetched. Settings now have two links that open in your browser: "Source and issues" opens LeanDoc on GitHub, and "Other Lean apps" opens the list of Lean apps.
+In page view, long documents now start more of their pages where Word starts them. Headings, tables inside tables, merged table cells, contents pages with dot leaders, page breaks, table rows and letter spacing follow Word more closely, and a page break on a line of its own no longer adds a blank page.
 
 ## Copyright and trademark info
 
