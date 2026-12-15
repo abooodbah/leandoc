@@ -6546,3 +6546,17 @@ test("a minimum height taller than an entire page still allows the text to conti
     assert.equal(counts[0] + counts[1], 45);
   });
 });
+
+test("a standalone manual break after a full page does not spill onto a blank page", async () => {
+  await withHost({}, async (host) => {
+    const line = '<w:p><w:pPr><w:spacing w:line="360" w:lineRule="exact"/></w:pPr><w:r><w:t>Line</w:t></w:r></w:p>';
+    const manual = '<w:p><w:r><w:br w:type="page"/></w:r><w:r><w:rPr><w:rtl w:val="0"/></w:rPr></w:r></w:p>';
+    const body = line.repeat(36) + manual + '<w:p><w:r><w:t>Next</w:t></w:r></w:p>' +
+      manual + manual + '<w:p><w:r><w:t>End</w:t></w:r></w:p>';
+    const fixture = await makeBodyDocx(body);
+    await host.openDocument({ ...fixture, fileName: "standalone-break.docx" });
+    const texts = await host.page.evaluate(() => Array.from(document.querySelectorAll("#docBody section.docx"),
+      (page) => page.querySelector("article").textContent.trim()));
+    assert.deepEqual(texts, ["Line".repeat(36), "Next", "", "End"]);
+  });
+});
