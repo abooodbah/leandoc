@@ -6467,3 +6467,21 @@ test("a formatting-only run after a manual page break does not add a blank parag
     assert.deepEqual(starts, ["Before", "Contents", "After", ""]);
   });
 });
+
+test("a larger tab-only run does not raise a contents line, but larger text does", async () => {
+  await withHost({}, async (host) => {
+    const entry = (size, text) => `<w:p><w:pPr><w:tabs><w:tab w:val="right" w:pos="9360"/></w:tabs>
+      <w:spacing w:line="288" w:lineRule="auto"/></w:pPr>
+      <w:r><w:t>Title</w:t></w:r><w:r><w:rPr><w:sz w:val="${size}"/></w:rPr>${text}<w:tab/></w:r>
+      <w:r><w:t>5</w:t></w:r></w:p>`;
+    const fixture = await makeBodyDocx(entry(22, "") + entry(24, "") + entry(24, "<w:t> text</w:t>") + entry(16, ""));
+    await host.openDocument({ ...fixture, fileName: "tab-size.docx" });
+    const [normal, tab, text] = await host.page.evaluate(() => Array.from(document.querySelectorAll("#docBody article p"),
+      (p) => p.getBoundingClientRect().height));
+    assert.equal(tab, normal);
+    const smaller = await host.page.evaluate(() =>
+      getComputedStyle(document.querySelector("#docBody article p:last-child .ld-tab")).fontSize);
+    assert.ok(Math.abs(parseFloat(smaller) * 0.75 - 8) < 0.01, `the 8 pt tab stays small: ${smaller}`);
+    assert.ok(text > normal, `larger text raised the line from ${normal} to ${text}`);
+  });
+});
