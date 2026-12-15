@@ -1,7 +1,7 @@
-# SAP line breaks and Appendix G's extra Windows page
+# Kerning in body text and fixed tables
 
 I rescored the Windows reader files from the maintainer and ran main
-(`4428222`) and the changes through `408a9c8` on Linux. These comparisons
+(`4428222`) and the changes through `f9ea33a` on Linux. These comparisons
 use the original 38 files, [seed 802 split and Linux fonts](page-starts-2026-12.md),
 and `compare.mjs --detail`. The Word references and scorer are unchanged.
 
@@ -9,9 +9,11 @@ and `compare.mjs --detail`. The Word references and scorer are unchanged.
 |---|---:|---:|---:|
 | Windows with Calibri, #87 | 612/977 | 253/319 | 18/27 and 5/11 |
 | Windows with Calibri, #88 | 618/977 | 253/319 | 18/27 and 5/11 |
+| Windows with Calibri, `6159064` before the table fix | **624/977** | **253/319** | 17/27 and 5/11 |
 | Linux without Calibri or Carlito, #88 | 621/977 | 249/319 | 19/27 and 5/11 |
 | Linux, automatic kerning off where no part sets a threshold | 622/977 | 249/319 | 19/27 and 5/11 |
-| Linux, also separate list labels from body text | **627/977** | **249/319** | 19/27 and 5/11 |
+| Linux, also separate list labels from body text | 627/977 | 249/319 | 19/27 and 5/11 |
+| Linux, also preserve kerning in fixed tables | **627/977** | **249/319** | 19/27 and 5/11 |
 
 Windows #88 gained RAR High 9, Appendix G 7–10 and Appendix Q 6 with
 no losses. This branch gained seven scored starts on Linux and lost
@@ -38,6 +40,93 @@ unchanged. The second occurrence is still inside page 33.
 Keeping the browser's positioning for list labels while leaving ordinary
 text unkerned recovers 34, 35, 59, 61 and 75. The reader leaves mixed
 run and style thresholds alone. It does not resolve them individually.
+
+## SAR on Windows
+
+Rescoring the two Windows files from the maintainer confirms all seven
+SAP and Core Terms gains. At `6159064`, SAR grew from Word's 35 pages
+to 36. It gained start 28 but lost 35. The starts through 26 agree
+between the two reader runs. Page 26 itself ends 117 characters earlier.
+
+The Windows files contain page text without line rectangles or glyph
+advances. The DOCX requests Arial here. On Linux I compared automatic
+and disabled kerning in each paragraph of reader page 26 using
+Liberation Sans. The identifiers below are the reader's paragraph indices.
+
+- **482**, the single 11 pt italic run starting “Validate all false
+  positives” in table 27, is the likely trigger. Removing kerning on
+  “Te” in “Testing” and “T.” in “RET.” widens line two from 453.16 to
+  455.18 pt in a 455.26 pt column. That leaves only 0.08 pt on Linux.
+- **472** (“Title”) changes width but has ample room. **485** (validated
+  false positives) changes line endings and stays at three lines.
+  **487** (scanner name) stays at six. In **490**, the workbook link
+  and the following italic run change width. The paragraph still has
+  five lines. These are the only changed widths I measured on this page.
+- In a diagnostic copy I reduced the available width of **482 alone**
+  by 0.25 pt. It then needed a third line with kerning disabled. Only
+  four lines of 490 could fit. Widow control keeps two together on the
+  next page, so page 27 starts at line four, “if the discrepancy…”.
+  Every page's text from 26 through 36 matched the Windows regression.
+  This experiment isolates a sufficient cause. The actual Windows line
+  widths still need checking.
+- Preserving automatic kerning in fixed tables kept that same experiment
+  at 35 pages. Every page from 26 to 35 matched Windows main. There
+  is no width adjustment in the reader. The table exception preserves
+  main's behavior where the columns cannot expand. All 38 ordinary
+  Linux outputs still have identical page text to `6159064`.
+
+Word starts 27 at “inventory workbook…”, one line **earlier** than the
+regressed reader, while main starts at “Delete this…”. Restoring main's
+page count leaves this local difference. The start alone cannot tell
+us Word's line count for the earlier instruction.
+
+### Verify the table fix on Windows
+
+Repeat the parity comparison against `4428222` with Calibri. Check for
+35 pages in fedramp-SAR-template.docx, the same SAP and Core Terms gains
+and every one of the 253 held-out starts. For the reader's actual run
+widths on the updated branch, run the following in PowerShell from the
+repository root. The output compares automatic and disabled kerning
+on the same page after layout. An extra line in 482 with kerning off
+would confirm the trigger. If its height stays the same, check the
+other changed paragraphs for the first height difference.
+
+```powershell
+$expr = @'
+(()=>{
+  const page=document.querySelectorAll('section.docx')[25]
+  page.classList.remove('ld-lazy')
+  const pt=612/page.getBoundingClientRect().width
+  const results=[]
+  for(const p of page.querySelectorAll('article p')){
+    if(!p.textContent.trim()) continue
+    const measure=mode=>{
+      const previous=p.style.fontKerning
+      p.style.fontKerning=mode
+      const r=document.createRange()
+      r.selectNodeContents(p)
+      const widths=Array.from(r.getClientRects(),b=>+(b.width*pt).toFixed(2))
+      const height=+(p.getBoundingClientRect().height*pt).toFixed(2)
+      p.style.fontKerning=previous
+      return {height,widths:[...new Set(widths)]}
+    }
+    const auto=measure('auto'),none=measure('none')
+    if(JSON.stringify(auto)!==JSON.stringify(none))
+      results.push([p.className.match(/ld-pi-\d+/)?.[0],p.textContent.slice(0,28),
+        getComputedStyle(p).fontKerning,auto,none])
+  }
+  return results
+})()
+'@
+node tests/reader/parity/debug-eval.mjs tests/parity-corpus/cache/fedramp-SAR-template.docx $expr
+```
+
+For Word pages 26–27, compare `word-page-blocks.ps1 -Page` 26 and 27
+and `word-rows.ps1 -Table` 27 and 28 on the same file. Run
+`word-paragraph-lines.ps1 -Needle "Validate all false positives (FPs) identified."`
+and repeat with `-Needle "The database scans must match"`. If Word
+wraps the first instruction like main, compare where the second table
+begins. A different wrap with the same table top points to text width.
 
 ## Where the remaining differences start
 
