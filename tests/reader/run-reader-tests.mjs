@@ -6452,3 +6452,18 @@ test("a two-line paragraph can split one line each way when its style disables w
     assert.deepEqual(parts, ["First line", "Second line"]);
   });
 });
+
+test("a formatting-only run after a manual page break does not add a blank paragraph", async () => {
+  await withHost({}, async (host) => {
+    const pageBreak = '<w:r><w:br w:type="page"/></w:r>';
+    const emptyRun = '<w:r><w:rPr><w:rtl w:val="0"/></w:rPr></w:r>';
+    const body = `<w:p><w:r><w:t>Before</w:t></w:r></w:p><w:p>${pageBreak}${emptyRun}</w:p>
+      <w:p><w:r><w:t>Contents</w:t></w:r></w:p><w:p>${pageBreak}${emptyRun}<w:r><w:t>After</w:t></w:r></w:p>
+      <w:p>${pageBreak}</w:p><w:p/><w:p><w:r><w:t>After blank</w:t></w:r></w:p>`;
+    const fixture = await makeBodyDocx(body);
+    await host.openDocument({ ...fixture, fileName: "break-runs.docx" });
+    const starts = await host.page.evaluate(() => Array.from(document.querySelectorAll("#docBody section.docx"),
+      (page) => page.querySelector("article").firstElementChild.textContent));
+    assert.deepEqual(starts, ["Before", "Contents", "After", ""]);
+  });
+});
