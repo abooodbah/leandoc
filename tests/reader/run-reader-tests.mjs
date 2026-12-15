@@ -6383,3 +6383,72 @@ describe("page view drops auto spacing at the top of a page", () => {
     });
   });
 });
+
+describe("page view at a saved soft break", () => {
+  test("a heading drops fixed space before only at a saved soft page top", async () => {
+    await withHost({}, async (host) => {
+      const style = '<w:style w:type="paragraph" w:styleId="Topic"><w:name w:val="Topic"/>' +
+        '<w:basedOn w:val="Normal"/><w:pPr><w:keepNext/><w:keepLines/>' +
+        '<w:spacing w:before="480"/><w:outlineLvl w:val="0"/></w:pPr></w:style>';
+      const heading = (mark, text) => `<w:p><w:pPr><w:pStyle w:val="Topic"/></w:pPr>
+        <w:r>${mark}<w:t>${text}</w:t></w:r></w:p>`;
+      const body = heading("", "First") + heading("", "Middle") +
+        heading("<w:lastRenderedPageBreak/>", "Soft") +
+        '<w:p><w:r><w:t>Body</w:t><w:br w:type="page"/></w:r></w:p>' +
+        heading("<w:lastRenderedPageBreak/>", "Hard") + "<w:p/>";
+      const fixture = await makeBodyDocx(body, { styles: makeStyles(style) });
+      await host.openDocument({ ...fixture, fileName: "heading.docx" });
+      const margins = await host.page.evaluate(() => Array.from(document.querySelectorAll("#docBody article p"),
+        (p) => [p.textContent, parseFloat(getComputedStyle(p).marginTop)]).filter(([text]) => text && text !== "Body"));
+      assert.deepEqual(margins, [["First", 32], ["Middle", 32], ["Soft", 0], ["Hard", 32]]);
+    });
+  });
+});
+
+test("a filled overflow page preserves the following saved heading break", async () => {
+  await withHost({}, async (host) => {
+    const lines = Array.from({ length: 68 }, (_, index) =>
+      `<w:p><w:pPr><w:spacing w:line="360" w:lineRule="exact"/></w:pPr><w:r><w:t>Line ${index}.</w:t></w:r></w:p>`);
+    const fixture = await makeBodyDocx(lines.join("") + `<w:p><w:pPr><w:keepNext/><w:keepLines/>
+      <w:spacing w:before="480"/><w:outlineLvl w:val="0"/></w:pPr><w:r><w:lastRenderedPageBreak/>
+      <w:t>Topic</w:t></w:r></w:p><w:p><w:r><w:t>Body</w:t></w:r></w:p>`);
+    await host.openDocument({ ...fixture, fileName: "overflow-start.docx" });
+    const found = await host.page.evaluate(() =>
+      Array.from(document.querySelectorAll("#docBody section.docx"), (p) => p.textContent));
+    assert.equal(found.length, 3);
+    assert.match(found[2], /^Topic/);
+  });
+});
+
+test("a nested table continues inside the innermost paragraph", async () => {
+  await withHost({}, async (host) => {
+    const table = (body) => `<w:tbl><w:tblPr><w:tblW w:w="9360" w:type="dxa"/></w:tblPr>
+      <w:tblGrid><w:gridCol w:w="9360"/></w:tblGrid>
+      <w:tr><w:tc>${body}</w:tc></w:tr></w:tbl>`;
+    const lines = Array.from({ length: 90 }, (_, i) => `<w:t>Line ${i}.</w:t>`).join("<w:br/>");
+    const inner = table(`<w:p><w:pPr><w:spacing w:line="360" w:lineRule="exact"/></w:pPr>
+      <w:r>${lines}</w:r></w:p>`);
+    const fixture = await makeBodyDocx(table(table(inner + "<w:p/>") + "<w:p/>") + "<w:p/>");
+    await host.openDocument({ ...fixture, fileName: "nested.docx" });
+    const parts = await host.page.evaluate(() => Array.from(document.querySelectorAll("#docBody section.docx"),
+      (page) => page.querySelector("table table table")?.textContent.match(/Line \d+\./g) || []));
+    assert.equal(parts.length, 3);
+    assert.ok(parts.every((lines) => lines.length > 0 && lines.length <= 36));
+    assert.deepEqual(parts.flat(), Array.from({ length: 90 }, (_, i) => `Line ${i}.`));
+  });
+});
+
+test("a two-line paragraph can split one line each way when its style disables widow control", async () => {
+  await withHost({}, async (host) => {
+    const style = '<w:style w:type="paragraph" w:styleId="Clause"><w:name w:val="Clause"/>' +
+      '<w:basedOn w:val="Normal"/><w:pPr><w:widowControl w:val="0"/></w:pPr></w:style>';
+    const spacing = '<w:spacing w:line="360" w:lineRule="exact"/>';
+    const lines = Array.from({ length: 35 }, () => `<w:p><w:pPr>${spacing}</w:pPr><w:r><w:t>Line.</w:t></w:r></w:p>`);
+    const fixture = await makeBodyDocx(lines.join("") + `<w:p><w:pPr><w:pStyle w:val="Clause"/>${spacing}</w:pPr>
+      <w:r><w:t>First line</w:t><w:br/><w:t>Second line</w:t></w:r></w:p>`, { styles: makeStyles(style) });
+    await host.openDocument({ ...fixture, fileName: "two-lines.docx" });
+    const parts = await host.page.evaluate(() => Array.from(document.querySelectorAll("#docBody section.docx"),
+      (page) => page.querySelector(".ld-widow-off")?.textContent));
+    assert.deepEqual(parts, ["First line", "Second line"]);
+  });
+});
