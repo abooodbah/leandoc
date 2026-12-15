@@ -6514,3 +6514,19 @@ test("a right stop before a nearer left stop wraps the page number unless a hang
     ]);
   });
 });
+
+test("a row with overflowing text moves whole if its minimum height needs a new page", async () => {
+  await withHost({}, async (host) => {
+    const line = (text) => `<w:p><w:pPr><w:spacing w:line="360" w:lineRule="exact"/></w:pPr>
+      <w:r><w:t>${text}</w:t></w:r></w:p>`;
+    // Four of the row's six lines fit. The row needs at least 108 pt.
+    const body = line("Opening").repeat(32) + `<w:tbl><w:tblPr><w:tblW w:w="9360" w:type="dxa"/></w:tblPr>
+      <w:tblGrid><w:gridCol w:w="9360"/></w:tblGrid><w:tr><w:trPr>
+      <w:trHeight w:val="2160" w:hRule="atLeast"/></w:trPr><w:tc>${line("Entry").repeat(6)}</w:tc></w:tr></w:tbl>`;
+    const fixture = await makeBodyDocx(body);
+    await host.openDocument({ ...fixture, fileName: "minimum-row.docx" });
+    const counts = await host.page.evaluate(() => Array.from(document.querySelectorAll("#docBody section.docx"),
+      (page) => page.querySelectorAll("td p").length));
+    assert.deepEqual(counts, [0, 6]);
+  });
+});
