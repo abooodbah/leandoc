@@ -75,7 +75,9 @@ of its 253 held-out starts, and the alternating 1,000-page probe.
 The following scripts are in `tests/reader/parity`. Pass the indicated
 file with `-File` and run each page or table number separately.
 
-- **fedramp-SAP-template.docx** — `word-paragraph-lines.ps1` with
+- **fedramp-SAP-template.docx**
+
+  Run `word-paragraph-lines.ps1` with
   `-Needle "Any components that are being added to the inventory"` on
   page 14. Three lines support the new wrap. Two point to compensation
   for earlier vertical drift. Repeat with `-Needle "The SSP Appendix M, FedRAMP Integrated Inventory Workbook. is current"`.
@@ -83,12 +85,16 @@ file with `-File` and run each page or table number separately.
   11 and 12 and `word-page-blocks.ps1 -Page` 12–14. Check whether one
   or both blank rows move to 13 and where the instruction box ends.
   Two lines would point to text width.
-- **fedramp-SSP-template.docx** — `word-page-blocks.ps1 -Page` 11–13
+- **fedramp-SSP-template.docx**
+
+  Run `word-page-blocks.ps1 -Page` 11–13
   and `word-rows.ps1 -Table` 10 and 11. A lower start for Table 3.1
   than the reader's 580.1 pt points to the instructions or caption.
   Otherwise compare the first three row heights, the Package ID row
   and the body bottom.
-- **fedramp-SSP-AppG-ISCP.docx** — `word-page-blocks.ps1 -Page` 23,
+- **fedramp-SSP-AppG-ISCP.docx**
+
+  Run `word-page-blocks.ps1 -Page` 23,
   24, 29 and 30, plus `word-paragraphs.ps1 -First 460 -Count 200 -Out appg.json`.
   Compare the top of “Notification Instructions”, lines in both
   instruction boxes, and the gap above “Recovery”. A constant offset
