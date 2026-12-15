@@ -5,7 +5,7 @@
 [execution plan](EXECUTION_PLAN.md)) and published from `main`; the Linux
 session, GitHub Actions runners for Windows, macOS, and Linux, and the reader
 in headless Chromium<br>
-**Current public release:** LeanDoc 0.6.1
+**Current public release:** LeanDoc 0.6.2
 
 This page records the result of every ID in the [test plan](TEST_PLAN.md),
 with the evidence rules of [ACCEPTANCE.md](ACCEPTANCE.md). The defects found
@@ -13,6 +13,36 @@ and how each was fixed are in the [test report](TEST_REPORT.md). Every
 figure below is a test-gate figure from a cloud session or a CI runner. None
 of them is a product claim: published figures come only from the owner's
 laptop run of `tests/owner/`.
+
+## v0.6.2 publication
+
+LeanDoc 0.6.2, a patch release, is published on
+[GitHub Releases](https://github.com/abooodbah/leandoc/releases/tag/v0.6.2).
+Page view starts more pages where Word does (#85, #86, #87, #88, #89). The
+changes are in the reader (`assets/reader.js`, `assets/fixups.js`,
+`assets/reader.css`); the Windows, Linux and macOS hosts did not change, and
+the installer changed only its fallback version number. The annotated tag
+`v0.6.2` is on `db0f614b04feaef426621863edbfe30ed7fc4f39`, the merge commit
+of #90. Tag build
+[run 49590629499](https://github.com/abooodbah/leandoc/actions/runs/49590629499)
+published the release, and
+[run 49590629650](https://github.com/abooodbah/leandoc/actions/runs/49590629650)
+built the Store package `LeanDoc-v0.6.2-store-msix`.
+`gh attestation verify <file> --repo abooodbah/leandoc` succeeded for the
+Windows ZIP.
+
+| Asset | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `LeanDoc-v0.6.2-windows-x64.zip` | 1,197,875 | `cc7d0f1edabedd511c2e595bb7bddcab2e5d67e2be1564128f04927775113728` |
+| `LeanDoc-v0.6.2-linux-x86_64.deb` | 774,138 | `4da7a47b6768f6b62d4cf9a828d6ee711c3be8e91710e5546001a3c266f433a7` |
+| `LeanDoc-v0.6.2-linux-x86_64.AppImage` | 1,698,296 | `fcae1947bc3a3e381143f747e2da41da3f97c9315625ba3e2bdc38d07752703c` |
+| `LeanDoc-v0.6.2-macos-universal-preview.zip` | 1,047,474 | `c60b62a69358d55e9a280e3d7fda89b30b620a5441232ae65162eeab18f4e537` |
+
+| Check | Result |
+| --- | --- |
+| Pull requests in 0.6.2 | #85, #86, #87, #88, #89 (page starts), #90 (version bump) |
+| Word page starts | Windows 11 with Calibri, 38 public documents, seed 802 split: 0.6.1 matched 583/977 scored and 243/319 held-out starts, 0.6.2 matches 624/977 and 253/319; exact page counts 14 to 18 of 27 scored |
+| Distribution | Scoop and Homebrew moved to 0.6.2 and Chocolatey 0.6.2 was pushed (in moderation) on 2026-12-15; winget pull request microsoft/winget-pkgs#507341 opened the same day. The Store package for 0.6.2 is built; the Store submission follows. |
 
 ## v0.6.1 publication
 
