@@ -6485,3 +6485,32 @@ test("a larger tab-only run does not raise a contents line, but larger text does
     assert.ok(text > normal, `larger text raised the line from ${normal} to ${text}`);
   });
 });
+
+test("a right stop before a nearer left stop wraps the page number unless a hanging indent comes first", async () => {
+  await withHost({}, async (host) => {
+    const left = '<w:tab w:val="left" w:pos="960"/>';
+    const entry = (rightFirst, hanging, position = 9360) => {
+      const right = `<w:tab w:val="right" w:pos="${position}"/>`;
+      const indent = hanging ? 'w:left="450" w:hanging="450"' : 'w:left="360"';
+      return `<w:p><w:pPr><w:tabs>${rightFirst ? right + left : left + right}</w:tabs>
+        <w:ind ${indent}/></w:pPr><w:r><w:t>1.4</w:t><w:tab/><w:t>Scope</w:t><w:tab/><w:t>8</w:t></w:r></w:p>`;
+    };
+    const body = entry(true, false) + entry(false, false) + entry(true, true) + entry(false, true) +
+      entry(true, false, 9000) + entry(false, false, 9000);
+    const fixture = await makeBodyDocx(body);
+    await host.openDocument({ ...fixture, fileName: "ordered-stops.docx" });
+    const positions = await host.page.evaluate(() => Array.from(document.querySelectorAll("#docBody article p"), (p) => {
+      const [first, last] = Array.from(p.querySelectorAll(".ld-tab"), (tab) => tab.getBoundingClientRect());
+      const number = document.createRange();
+      number.selectNodeContents(p.lastElementChild.lastChild);
+      const box = number.getBoundingClientRect();
+      return [first.width > 300, last.top > first.top + 5, Math.round((p.getBoundingClientRect().right - box.right) * 0.75)];
+    }));
+    // The last pair's stop is 18 pt inside the margin. The final tab
+    // wraps with its number and still aligns it to that stop.
+    assert.deepEqual(positions, [
+      [true, true, 0], [false, false, 0], [false, false, 0], [false, false, 0],
+      [true, true, 18], [false, false, 18]
+    ]);
+  });
+});
