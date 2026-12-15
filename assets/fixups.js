@@ -1851,6 +1851,12 @@
           return;
         }
         if (child.type === "tab") {
+          // A tab alone should not raise the line above the text size
+          // set by fitParagraphsToRuns. Keep smaller tabs and mixed runs.
+          var size = parent.cssStyle && parent.cssStyle["font-size"];
+          if (parent.type === "run" && parent.children.length === 1 && /^\d+(?:\.\d+)?pt$/.test(size)) {
+            parent.cssStyle["font-size"] = "min(1em, " + size + ")";
+          }
           parent.children[index] = { type: "run", className: TAB_CLASS, children: [{ type: "text", text: "\u2003" }] };
           found = true;
           marked += 1;
