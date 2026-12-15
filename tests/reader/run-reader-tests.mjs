@@ -6560,3 +6560,16 @@ test("a standalone manual break after a full page does not spill onto a blank pa
     assert.deepEqual(texts, ["Line".repeat(36), "Next", "", "End"]);
   });
 });
+
+test("a kept title after a standalone manual break starts at the body top", async () => {
+  await withHost({}, async (host) => {
+    const heading = '<w:p><w:pPr><w:keepNext/><w:keepLines/><w:spacing w:before="360"/></w:pPr><w:r><w:t>Title</w:t></w:r></w:p>';
+    const numbered = heading.replace('<w:spacing', '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr><w:spacing');
+    const hard = '<w:p><w:r><w:br w:type="page"/></w:r></w:p>';
+    const fixture = await makeBodyDocx(heading + hard + heading + '<w:p/>' + hard + numbered + '<w:p/>');
+    await host.openDocument({ ...fixture, fileName: "break-heading.docx" });
+    const tops = await host.page.evaluate(() => Array.from(document.querySelectorAll("#docBody article"),
+      (a) => Math.round(a.firstElementChild.getBoundingClientRect().top - a.getBoundingClientRect().top)));
+    assert.deepEqual(tops, [24, 0, 24]);
+  });
+});
