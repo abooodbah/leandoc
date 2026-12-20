@@ -41,7 +41,7 @@ design.
 - Being offline, rate limited, or given an answer that is not a newer
   release shows nothing and never blocks the app.
 
-All strings exist in English, Simplified Chinese and Japanese
+All strings exist in English, Simplified Chinese, Japanese and Russian
 (`assets/fidelity.js`).
 
 ## When the request is made
