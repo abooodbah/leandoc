@@ -567,8 +567,8 @@ describe("OpenDocument text in the reading view (ODT-01)", () => {
     });
   });
 
-  test("the page control's note is in Japanese and Chinese too", async () => {
-    for (const [language, phrase] of [["ja", "Word"], ["zh-CN", "Word"]]) {
+  test("the page control's note is in Japanese, Chinese, and Russian too", async () => {
+    for (const [language, phrase] of [["ja", "Word"], ["zh-CN", "Word"], ["ru", "Word"]]) {
       await withHost({ language, systemLanguage: language }, async (host) => {
         await openFixture(host, "tables.docx", { report: { kind: "odt" }, fileName: "notes.odt" });
         const title = await host.page.getAttribute("#viewPage", "title");
@@ -1033,8 +1033,8 @@ describe("links in Settings (SET-02)", () => {
     });
   });
 
-  test("the link names are in Japanese and Chinese too", async () => {
-    for (const language of ["ja", "zh-CN"]) {
+  test("the link names are in Japanese, Chinese, and Russian too", async () => {
+    for (const language of ["ja", "zh-CN", "ru"]) {
       await withHost({ language, systemLanguage: language }, async (host) => {
         await host.page.click("#settingsButton");
         await host.page.waitForSelector("#settingsPanel:not([hidden])");

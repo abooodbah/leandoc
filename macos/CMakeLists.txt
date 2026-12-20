@@ -106,6 +106,13 @@ if(BUILD_TESTING)
   add_test(
     NAME leandoc-macos-chinese
     COMMAND "$<TARGET_FILE:LeanDoc>" --smoke-test "${LEANDOC_SMOKE_FIXTURE}")
+  add_test(
+    NAME leandoc-macos-russian
+    COMMAND "$<TARGET_FILE:LeanDoc>" --smoke-test "${LEANDOC_SMOKE_FIXTURE}")
+  set_tests_properties(leandoc-macos-russian PROPERTIES
+    ENVIRONMENT "LEANDOC_SMOKE_LANGUAGE=ru"
+    PASS_REGULAR_EXPRESSION "PASS.*\"lang\":\"ru\""
+    FAIL_REGULAR_EXPRESSION "FAIL")
   set_tests_properties(leandoc-macos-japanese PROPERTIES
     ENVIRONMENT "LEANDOC_SMOKE_LANGUAGE=ja"
     PASS_REGULAR_EXPRESSION "PASS.*\"lang\":\"ja\""
@@ -115,7 +122,7 @@ if(BUILD_TESTING)
     PASS_REGULAR_EXPRESSION "PASS.*\"lang\":\"zh-CN\""
     FAIL_REGULAR_EXPRESSION "FAIL")
   set_tests_properties(leandoc-macos-host leandoc-macos-fallback leandoc-macos-test-hooks
-    leandoc-macos-japanese leandoc-macos-chinese
+    leandoc-macos-japanese leandoc-macos-chinese leandoc-macos-russian
     PROPERTIES TIMEOUT 40)
   set_tests_properties(leandoc-macos-fallback PROPERTIES WILL_FAIL TRUE)
 endif()

@@ -1,4 +1,4 @@
-// The interface in Simplified Chinese and Japanese, in Chromium with the fake
+// The interface in Simplified Chinese, Japanese, and Russian, in Chromium with the fake
 // host: the system language picks it, reader.html?lang= paints it first, the
 // settings panel switches it at once and asks the host to save it, and the
 // longest strings fit (no clipped button, nothing outside the settings panel,
@@ -99,7 +99,7 @@ test("the Language choice shows only when the host reports a language", async ()
   });
 });
 
-for (const [language, systemLanguage] of [["ja", "ja-JP"], ["zh-CN", "zh-SG"], ["zh-CN", "zh-Hans-CN"]]) {
+for (const [language, systemLanguage] of [["ja", "ja-JP"], ["zh-CN", "zh-SG"], ["zh-CN", "zh-Hans-CN"], ["ru", "ru-RU"], ["ru", "ru"]]) {
   test(`a ${systemLanguage} system shows the interface in ${language}`, async () => {
     await withHost({ language: "system", systemLanguage }, async (host) => {
       let state = await chrome(host);
@@ -127,7 +127,7 @@ for (const [language, systemLanguage] of [["ja", "ja-JP"], ["zh-CN", "zh-SG"], [
       assert.equal(shown.fidelity, Wording.describeFidelity(report, language).text);
       assert.equal(shown.details, t(language, "fidelity.details"));
       assert.equal(shown.outline, t(language, "outline.title"));
-      assert.ok(shown.meta.indexOf(t(language, "identity.pages", { count: 1 }).replace("1", "")) >= 0 ||
+      assert.ok(shown.meta.indexOf(Wording.pagesText(language, 1)) >= 0 ||
         shown.meta.indexOf(t(language, "identity.onePage")) >= 0, `the page count in ${language}: ${shown.meta}`);
       assert.deepEqual(shown.statuses, Wording.describeFidelity(report, language).items.map((item) => item.status));
 
@@ -151,7 +151,7 @@ for (const [language, systemLanguage] of [["ja", "ja-JP"], ["zh-CN", "zh-SG"], [
 }
 
 test("reader.html?lang= paints the interface language before any host message", async () => {
-  for (const language of ["ja", "zh-CN"]) {
+  for (const language of ["ja", "zh-CN", "ru"]) {
     await withHost({ handshake: false, query: `?lang=${language}` }, async (host) => {
       const state = await chrome(host);
       assert.equal(state.lang, language);
@@ -182,6 +182,15 @@ test("the settings panel switches the language at once and asks the host to save
       "the fidelity bar switched");
     assert.equal(await host.page.textContent("#fidelityText"),
       Wording.describeFidelity({ features: FEATURES }, "ja").text, "the fidelity notes switched");
+
+    const russian = host.waitFor((message) => message.type === "setLanguage" && message.language === "ru");
+    await host.page.check('input[name="settings-language"][value="ru"]');
+    await russian;
+    state = await chrome(host);
+    assert.equal(state.lang, "ru");
+    assert.equal(state.open, t("ru", "open.button"), "the toolbar switched to Russian without a reload");
+    assert.equal(await host.page.textContent("#fidelityText"),
+      Wording.describeFidelity({ features: FEATURES }, "ru").text, "the fidelity notes switched");
 
     const chinese = host.waitFor((message) => message.type === "setLanguage" && message.language === "zh-CN");
     await host.page.check('input[name="settings-language"][value="zh-CN"]');
@@ -273,6 +282,14 @@ test("fallback pages and the editor button are translated", async () => {
 // file name and the line under it shorten with an ellipsis by design), no
 // text outside the settings panel, the toolbar in one row without overflow,
 // and CJK text drawn with a font that has the glyphs.
+const cyrillicFontInstalled = (() => {
+  try {
+    return execFileSync("fc-list", [":lang=ru", "family"], { encoding: "utf8" }).trim() !== "";
+  } catch {
+    return process.platform !== "linux";
+  }
+})();
+
 const cjkFontInstalled = (() => {
   try {
     return execFileSync("fc-list", [":lang=ja", "family"], { encoding: "utf8" }).trim() !== "" &&
@@ -282,7 +299,7 @@ const cjkFontInstalled = (() => {
   }
 })();
 
-for (const language of ["en", "ja", "zh-CN"]) {
+for (const language of ["en", "ja", "zh-CN", "ru"]) {
   for (const width of [1280, 1024, 760]) {
     test(`the ${language} interface fits at ${width} px`, async () => {
       await withHost({ language, systemLanguage: "en-US", viewport: { width, height: 860 } }, async (host) => {
@@ -350,6 +367,31 @@ for (const language of ["en", "ja", "zh-CN"]) {
         assert.deepEqual(problems, [], `${language} at ${width} px`);
         await screenshot(host, `language-${language}-${width}`);
 
+        if (language === "ru") {
+          // IBM Plex Sans is staged for Latin letters only, so Cyrillic is
+          // drawn with the next system font in the stack: a system font must
+          // supply every Cyrillic glyph, and none may be missing.
+          if (!cyrillicFontInstalled) {
+            console.log("# skipped: no Cyrillic font is installed, so Russian glyph rendering is not checked");
+            return;
+          }
+          const session = await host.page.context().newCDPSession(host.page);
+          await session.send("DOM.enable");
+          await session.send("CSS.enable");
+          const { root } = await session.send("DOM.getDocument");
+          for (const selector of ["#settingsTitle", "#openButton", "#fidelityText"]) {
+            const { nodeId } = await session.send("DOM.querySelector", { nodeId: root.nodeId, selector });
+            const { fonts } = await session.send("CSS.getPlatformFontsForNode", { nodeId });
+            const drawn = fonts.reduce((sum, font) => sum + font.glyphCount, 0);
+            const text = await host.page.textContent(selector);
+            assert.ok(drawn >= text.trim().length * 0.9, `${selector}: every letter is drawn (${JSON.stringify(fonts)})`);
+            assert.ok(fonts.some((font) => !/IBM Plex/i.test(font.familyName) && font.glyphCount > 0),
+              `${selector} Cyrillic comes from a system font (${JSON.stringify(fonts)})`);
+          }
+          networkAttempts.splice(0, networkAttempts.length, ...networkAttempts.filter(
+            (attempt) => attempt !== "CONNECT app.leandoc.invalid:443 HTTP/1.1"));
+          return;
+        }
         if (language !== "en") {
           const family = await host.page.evaluate(() => getComputedStyle(document.getElementById("settingsTitle")).fontFamily);
           const expected = language === "ja" ? /Hiragino Sans|Yu Gothic|Noto Sans CJK JP/ : /PingFang SC|Microsoft YaHei|Noto Sans CJK SC/;

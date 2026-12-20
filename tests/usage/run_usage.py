@@ -40,7 +40,7 @@ import make_report  # noqa: E402
 
 # The host opens the reader with its interface language in the query; any
 # other address means the page navigated.
-READER_URL = re.compile(r"leandoc://app/reader\.html\?lang=(en|zh-CN|ja)")
+READER_URL = re.compile(r"leandoc://app/reader\.html\?lang=(en|zh-CN|ja|ru)")
 
 FEATURES = ROOT / "tests" / "fixtures" / "features"
 SECURITY = ROOT / "tests" / "fixtures" / "security"

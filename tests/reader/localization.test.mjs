@@ -21,7 +21,7 @@ const Wording = require(path.join(root, "assets", "fidelity.js"));
 const strings = Wording.strings || {};
 const tables = strings.tables || {};
 const english = tables.en || {};
-const LANGUAGES = ["zh-CN", "ja"];
+const LANGUAGES = ["zh-CN", "ja", "ru"];
 
 // Names that stay in Latin letters in every language: the product and its
 // family (the Lean apps), the formats, runtimes and products it names, units,
@@ -46,6 +46,13 @@ function leftoverEnglish(text) {
 
 const hasHan = (text) => /[一-鿿]/.test(text);
 const hasKana = (text) => /[぀-ヿ]/.test(text);
+const hasCyrillic = (text) => /[Ѐ-ӿ]/.test(text);
+// Whether a string is written in the language's own script.
+const translated = (language, text) => language === "ru" ? hasCyrillic(text) : hasHan(text) || hasKana(text);
+// Russian counts three ways (1 страница, 2 страницы, 5 страниц), so its table
+// has these keys besides the ones English has.
+const RUSSIAN_ONLY = (key) => /^noun\..+\.many$/.test(key) ||
+  /^noun\..+\.few$/.test(key) || key === "identity.pages.one" || key === "identity.pages.few";
 const placeholders = (text) => (String(text).match(/\{[a-zA-Z]+\}/g) || []).sort().join(" ");
 // Key names and shortcuts such as Ctrl+Shift+T, F3, or Esc, which every
 // language keeps as they are printed on the keys.
@@ -61,7 +68,7 @@ test("the tables sit between BEGIN and END markers in fidelity.js", () => {
   assert.ok(begin >= 0 && end > begin, "markers around the string tables");
   assert.ok(Object.keys(english).length >= 200,
     `an English table of the whole interface (${Object.keys(english).length} strings)`);
-  assert.deepEqual(strings.languages, ["en", "zh-CN", "ja"], "the three interface languages");
+  assert.deepEqual(strings.languages, ["en", "zh-CN", "ja", "ru"], "the four interface languages");
 });
 
 for (const language of LANGUAGES) {
@@ -69,7 +76,7 @@ for (const language of LANGUAGES) {
     assert.ok(Object.keys(english).length > 0, "there is an English table");
     const table = tables[language] || {};
     const missing = Object.keys(english).filter((key) => !(key in table));
-    const extra = Object.keys(table).filter((key) => !(key in english));
+    const extra = Object.keys(table).filter((key) => !(key in english) && !(language === "ru" && RUSSIAN_ONLY(key)));
     assert.deepEqual(missing, [], "missing keys");
     assert.deepEqual(extra, [], "keys English lacks");
   });
@@ -104,7 +111,7 @@ for (const language of LANGUAGES) {
       // made of key names and placeholders only, such as
       // "{label} (Ctrl+Shift+E)", may keep its form.
       return leftoverEnglish(value) !== "" ||
-        leftoverEnglish(english[key]) !== "" && !hasHan(value) && !hasKana(value);
+        leftoverEnglish(english[key]) !== "" && !translated(language, value);
     });
     assert.deepEqual(left.map((key) => `${key}: ${table[key]}`), [], "untranslated strings");
   });
@@ -116,6 +123,53 @@ test("the Japanese table is Japanese, not Chinese", () => {
   assert.ok(share > 0.6, `${Math.round(share * 100)}% of the Japanese strings have kana`);
   const chinese = Object.values(tables["zh-CN"] || {});
   assert.ok(chinese.filter(hasKana).length === 0, "no Chinese string has kana");
+});
+
+test("the Russian table is Russian, with no Chinese or Japanese in it", () => {
+  const russian = Object.values(tables.ru || {});
+  const share = russian.filter(hasCyrillic).length / Math.max(1, russian.length);
+  assert.ok(share > 0.8, `${Math.round(share * 100)}% of the Russian strings have Cyrillic letters`);
+  assert.equal(russian.filter((text) => hasHan(text) || hasKana(text)).length, 0, "no Russian string has Han or kana");
+  for (const other of ["zh-CN", "ja"]) {
+    assert.equal(Object.values(tables[other]).filter(hasCyrillic).length, 0, `no ${other} string has Cyrillic`);
+  }
+});
+
+test("Russian has the three plural forms for every noun and for pages", () => {
+  const ru = tables.ru || {};
+  const nouns = Object.keys(english).filter((key) => /^noun\..+\.one$/.test(key)).map((key) => key.slice(0, -4));
+  assert.ok(nouns.length >= 14, `found the nouns (${nouns.length})`);
+  for (const noun of nouns) {
+    for (const form of ["one", "few", "many", "other"]) {
+      assert.ok(ru[`${noun}.${form}`], `${noun}.${form}`);
+    }
+  }
+  assert.ok(ru["identity.pages.one"] && ru["identity.pages.few"] && ru["identity.pages"] && ru["identity.onePage"]);
+  const pages = (count) => Wording.pagesText("ru", count);
+  const expected = { 1: "1 страница", 2: "2 страницы", 3: "3 страницы", 4: "4 страницы", 5: "5 страниц",
+    11: "11 страниц", 12: "12 страниц", 14: "14 страниц", 20: "20 страниц", 21: "21 страница", 22: "22 страницы",
+    25: "25 страниц", 100: "100 страниц", 101: "101 страница", 111: "111 страниц", 112: "112 страниц", 0: "0 страниц" };
+  for (const [count, text] of Object.entries(expected)) {
+    assert.equal(pages(Number(count)), text, `${count} pages`);
+  }
+  assert.equal(Wording.pagesText("en", 1), "1 page");
+  assert.equal(Wording.pagesText("en", 12), "12 pages");
+  assert.equal(Wording.pagesText("ja", 12), strings.text("ja", "identity.pages", { count: 12 }));
+  assert.equal(Wording.pagesText("zh-CN", 1), strings.text("zh-CN", "identity.onePage"));
+  const sentence = (count) => Wording.describeFidelity(
+    { features: [{ code: "text-box", count, notDisplayed: true }] }, "ru").text;
+  assert.equal(sentence(1), "В документе есть 1 текстовое поле. LeanDoc этого не отображает.");
+  assert.equal(sentence(2), "В документе есть 2 текстовых поля. LeanDoc этого не отображает.");
+  assert.equal(sentence(5), "В документе есть 5 текстовых полей. LeanDoc этого не отображает.");
+  assert.equal(sentence(21), "В документе есть 21 текстовое поле. LeanDoc этого не отображает.");
+  assert.equal(sentence(12), "В документе есть 12 текстовых полей. LeanDoc этого не отображает.");
+  const mixed = Wording.describeFidelity({ features: [
+    { code: "text-box", count: 2, notDisplayed: true }, { code: "equation", count: 1, notDisplayed: true },
+    { code: "tracked-changes", count: 3, notDisplayed: false }, { code: "macros", count: 1, notDisplayed: false }] }, "ru");
+  assert.equal(mixed.text, "В документе есть 2 текстовых поля и 1 формула. LeanDoc этого не отображает. " +
+    "Также в нём есть отслеживаемые изменения (показаны как принятые) и макросы (не запускаются).");
+  assert.deepEqual(mixed.items.map((item) => item.label),
+    ["Текстовые поля", "Формула", "Отслеживаемые изменения", "Проект макросов"], "a label names the kind");
 });
 
 test("lookup fills placeholders and falls back to English", () => {
@@ -148,7 +202,9 @@ test("the system language picks the interface language", () => {
     "zh-TW": "en", "zh-HK": "en", "zh-MO": "en", "zh-Hant": "en", "zh-Hant-TW": "en",
     "zh_TW.UTF-8": "en", "zh_TW": "en",
     "fr-FR": "en", "": "en", "en-US": "en", "en": "en", "de-DE": "en", "C": "en", "POSIX": "en",
-    "jv-ID": "en", "jax": "en", "zhx": "en"
+    "jv-ID": "en", "jax": "en", "zhx": "en",
+    "ru": "ru", "ru-RU": "ru", "RU-ru": "ru", "ru_RU.UTF-8": "ru", "ru_RU": "ru", "ru-UA": "ru", "ru-Cyrl-RU": "ru",
+    "uk-UA": "en", "be-BY": "en", "bg-BG": "en", "rus": "en", "ruz": "en"
   };
   for (const [tag, expected] of Object.entries(expectations)) {
     assert.equal(resolve("system", tag), expected, `system ${JSON.stringify(tag)}`);
@@ -163,6 +219,10 @@ test("a chosen language overrides the system, and an unknown one follows it", ()
   assert.equal(resolve("zh-CN", "ja-JP"), "zh-CN");
   assert.equal(resolve("fr", "ja-JP"), "ja");
   assert.equal(resolve(undefined, "zh-SG"), "zh-CN");
+  assert.equal(resolve("ru", "en-US"), "ru");
+  assert.equal(resolve("en", "ru-RU"), "en");
+  assert.equal(resolve("system", "ru-RU"), "ru");
+  assert.equal(strings.normalizeSetting("RU"), "ru");
   assert.equal(resolve("zh-CN", "zh-TW"), "zh-CN", "a Traditional Chinese system can still choose Simplified Chinese");
   assert.equal(strings.normalizeSetting("JA"), "ja", "settings ignore ASCII case, as the hosts' do");
   assert.equal(strings.normalizeSetting("zh-cn"), "zh-CN");
@@ -219,7 +279,7 @@ test("every visible string in reader.html has a key whose English is the page te
   assert.deepEqual(unmarked, [], "text and attributes without a data-i18n key");
   assert.deepEqual(drift, [], "keys whose English is not the page text");
   assert.match(html, /<div id="docBody"[^>]*\blang="en"/, "the document keeps the language it had before");
-  for (const value of ["system", "en", "zh-CN", "ja"]) {
+  for (const value of ["system", "en", "zh-CN", "ja", "ru"]) {
     assert.match(html, new RegExp(`name="settings-language" value="${value}"`),
       `the settings panel offers ${value}`);
   }
@@ -280,7 +340,7 @@ test("every status message a host sends has a translation", () => {
   for (const language of LANGUAGES) {
     const untranslated = messages.filter(([, message]) => {
       const shown = strings.hostText(language, message);
-      return shown === message || !hasHan(shown) && !hasKana(shown);
+      return shown === message || !translated(language, shown);
     });
     assert.deepEqual(untranslated.map(([, message]) => message), [], `${language} host messages`);
     assert.equal(strings.hostText(language, "A message no table has."), "A message no table has.",
@@ -376,7 +436,7 @@ for (const language of LANGUAGES) {
 // languages, and no dialog, error box, or menu takes a bare English literal.
 test("the hosts' own strings come in English, Chinese, and Japanese", () => {
   const header = read("src/core/InterfaceText.h");
-  const entries = [...header.matchAll(/inline constexpr NativeText (k[A-Za-z0-9]+)\s*=\s*\{\s*"((?:[^"\\]|\\.)*)",\s*"((?:[^"\\]|\\.)*)",\s*"((?:[^"\\]|\\.)*)"\s*\}/g)];
+  const entries = [...header.matchAll(/inline constexpr NativeText (k[A-Za-z0-9]+)\s*=\s*\{\s*"((?:[^"\\]|\\.)*)",\s*"((?:[^"\\]|\\.)*)",\s*"((?:[^"\\]|\\.)*)",\s*"((?:[^"\\]|\\.)*)"\s*\}/g)];
   const nativeKeys = Object.keys(english).filter((key) => key.startsWith("native."));
   assert.equal(entries.length, nativeKeys.length, "one entry per native string");
   const byEnglish = new Map(entries.map((entry) => [entry[2], entry]));
@@ -385,6 +445,7 @@ test("the hosts' own strings come in English, Chinese, and Japanese", () => {
     assert.ok(entry, `${key} is in InterfaceText.h`);
     assert.equal(entry[3], tables["zh-CN"][key], `${key}: the Chinese text matches the table`);
     assert.equal(entry[4], tables.ja[key], `${key}: the Japanese text matches the table`);
+    assert.equal(entry[5], tables.ru[key], `${key}: the Russian text matches the table`);
   }
   const bare = [];
   const scan = (file, patterns) => {

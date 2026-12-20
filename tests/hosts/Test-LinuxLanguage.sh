@@ -40,9 +40,12 @@ run_case() {
 run_case "a Japanese system opens in Japanese" ja "" ja
 run_case "a Chinese (Taiwan) system keeps English, as in LeanMark" zh_TW "" en
 run_case "a Simplified Chinese system opens in Simplified Chinese" zh_CN "" zh-CN
+run_case "a Russian system opens in Russian" ru "" ru
+run_case "a Ukrainian system opens in English" uk "" en
 run_case "a French system opens in English" fr "" en
 run_case "a saved Chinese choice overrides a Japanese system" ja zh-CN zh-CN
 run_case "a saved English choice overrides a Chinese system" zh_CN en en
+run_case "a saved Russian choice overrides a Japanese system" ja ru ru
 
 # Choosing a language in the settings panel saves it as [Reader] Language.
 # Not in smoke mode, which never saves: the test script clicks the choice and
