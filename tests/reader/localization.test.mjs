@@ -461,7 +461,8 @@ test("every host saves the web editor and sends it to the reader", () => {
     assert.match(settings, new RegExp(`\\b${name}\\(`), `ReaderSettings.h has ${name}`);
   }
   const windows = read("src/windows/App.cpp");
-  assert.match(windows, /L"WebEditor"/, "Windows saves WebEditor");
+  assert.match(windows, /L"WebEditor", 0, REG_SZ/, "Windows saves WebEditor");
+  assert.match(windows, /L"WebEditor", RRF_RT_REG_SZ/, "Windows reads WebEditor back");
   assert.match(windows, /"setWebEditor"/, "Windows handles setWebEditor");
   assert.match(windows, /\\"webEditor\\"/, "Windows sends webEditor in the host message");
   const linux = read("src/linux/LinuxApp.cpp");
