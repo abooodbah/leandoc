@@ -234,7 +234,7 @@ test("every visible string in reader.html has a key whose English is the page te
   const html = read("assets/reader.html");
   const body = html.slice(html.indexOf("<body"));
   const markup = body.replace(/<svg[\s\S]*?<\/svg>/g, "").replace(/<!--[\s\S]*?-->/g, "");
-  const SAME = new Set(["LeanDoc", "LD", "100%", "English", "简体中文", "日本語"]);
+  const SAME = new Set(["LeanDoc", "LD", "100%", "English", "简体中文", "日本語", "Русский"]);
   const collapse = (text) => text.replace(/\s+/g, " ").trim();
   const pattern = /<([a-z0-9]+)((?:\s+[a-z0-9-]+(?:="[^"]*")?)*)\s*(\/?)>|<\/([a-z0-9]+)>|([^<]+)/gi;
   const stack = [];

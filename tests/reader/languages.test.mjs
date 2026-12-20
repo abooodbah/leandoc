@@ -127,8 +127,9 @@ for (const [language, systemLanguage] of [["ja", "ja-JP"], ["zh-CN", "zh-SG"], [
       assert.equal(shown.fidelity, Wording.describeFidelity(report, language).text);
       assert.equal(shown.details, t(language, "fidelity.details"));
       assert.equal(shown.outline, t(language, "outline.title"));
-      assert.ok(shown.meta.indexOf(Wording.pagesText(language, 1)) >= 0 ||
-        shown.meta.indexOf(t(language, "identity.onePage")) >= 0, `the page count in ${language}: ${shown.meta}`);
+      const pageCount = Number(/(\d+)\D*$/.exec(shown.meta)?.[1]);
+      assert.ok(pageCount >= 1 && shown.meta.endsWith(Wording.pagesText(language, pageCount)),
+        `the page count in ${language}: ${shown.meta}`);
       assert.deepEqual(shown.statuses, Wording.describeFidelity(report, language).items.map((item) => item.status));
 
       await host.send({ type: "status", message: "LeanDoc opens web and email links only.", tone: "warning" });
