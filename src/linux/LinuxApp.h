@@ -277,6 +277,7 @@ private:
     std::string systemLanguage_;
     std::vector<std::string> recent_;
     EditorChoice editor_;
+    settings::WebEditor webEditor_ = settings::WebEditor::Word;
 
     // Update check: the saved choice (off unless the user turns it on), when
     // the last check started, the version the user dismissed, and what this

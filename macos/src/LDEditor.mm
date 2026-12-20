@@ -3,9 +3,16 @@
 #import <AppKit/AppKit.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
+#include "core/ReaderSettings.h"
+
 namespace {
 
-NSString *const LDWordForTheWeb = @"https://www.office.com/launch/word";
+NSString *const LDWebEditorKey = @"LeanDocWebEditor";
+
+leandoc::settings::WebEditor CurrentWebEditor(void) {
+    NSString *saved = [NSUserDefaults.standardUserDefaults stringForKey:LDWebEditorKey];
+    return leandoc::settings::ParseWebEditor(saved.UTF8String != nullptr ? saved.UTF8String : "");
+}
 
 NSString *ApplicationName(NSURL *applicationURL) {
     NSBundle *bundle = [NSBundle bundleWithURL:applicationURL];
@@ -35,6 +42,28 @@ BOOL IsSelf(NSURL *applicationURL) {
 @end
 
 @implementation LDEditor
+
++ (NSString *)webEditorName {
+    return @(leandoc::settings::WebEditorName(CurrentWebEditor()));
+}
+
++ (void)setWebEditorName:(NSString *)name {
+    if (name.UTF8String != nullptr && leandoc::settings::IsWebEditorName(name.UTF8String)) {
+        [NSUserDefaults.standardUserDefaults
+            setObject:@(leandoc::settings::WebEditorName(
+                          leandoc::settings::ParseWebEditor(name.UTF8String)))
+               forKey:LDWebEditorKey];
+    }
+}
+
+// The web page follows the setting at once; the desktop editors are found
+// once per launch.
+- (NSString *)label {
+    if ([self.kind isEqualToString:@"web"]) {
+        return @(leandoc::settings::WebEditorLabel(CurrentWebEditor()));
+    }
+    return _label;
+}
 
 + (LDEditor *)shared {
     static LDEditor *editor;
@@ -73,7 +102,7 @@ BOOL IsSelf(NSURL *applicationURL) {
         return;
     }
     self.kind = @"web";
-    self.label = @"Open Word for the web";
+    self.label = @(leandoc::settings::WebEditorLabel(CurrentWebEditor()));
     self.applicationURL = nil;
 }
 
@@ -89,11 +118,10 @@ BOOL IsSelf(NSURL *applicationURL) {
         }
     }
     if (application == nil) {
-        NSURL *web = [NSURL URLWithString:LDWordForTheWeb];
+        const auto webEditor = CurrentWebEditor();
+        NSURL *web = [NSURL URLWithString:@(leandoc::settings::WebEditorUrl(webEditor))];
         if ([workspace openURL:web]) {
-            completion(@"Word for the web opened in your browser. Upload the file there to "
-                       @"read or edit it.",
-                       @"info");
+            completion(@(leandoc::settings::WebEditorOpenedMessage(webEditor)), @"info");
         } else {
             completion(@"macOS could not open the browser.", @"error");
         }

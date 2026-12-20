@@ -4,15 +4,13 @@
 // tests/hosts/LinuxEditorChoiceTests.cpp can check it directly. The host fills
 // EditorCandidates once per launch from PATH and GIO, then calls ChooseEditor.
 
+#include "core/ReaderSettings.h"
+
 #include <string>
 
 namespace leandoc::linux_host {
 
 enum class EditorKind { Word, LibreOffice, Pages, Default, Web };
-
-// Word for the web. The file cannot be handed to it, so the host also shows a
-// status message that says the file must be uploaded there.
-constexpr char kWordForTheWebUrl[] = "https://www.office.com/launch/word";
 
 struct EditorCandidates {
     // An absolute executable path or a desktop file ID; empty when absent.
@@ -49,8 +47,13 @@ inline const char* EditorKindName(EditorKind kind) {
 }
 
 // Linux has no Microsoft Word, so the order starts at LibreOffice: then the
-// system default for Word documents when it is not LeanDoc, then the browser.
-inline EditorChoice ChooseEditor(const EditorCandidates& candidates) {
+// system default for Word documents when it is not LeanDoc, then the web editor
+// in the browser (Word for the web unless the reader chose Google Docs). The
+// file cannot be handed to it, so the host also shows a status message that
+// says the file must be uploaded there.
+inline EditorChoice ChooseEditor(
+    const EditorCandidates& candidates,
+    settings::WebEditor webEditor = settings::WebEditor::Word) {
     EditorChoice choice;
     if (!candidates.libreOffice.empty()) {
         choice.kind = EditorKind::LibreOffice;
@@ -69,8 +72,8 @@ inline EditorChoice ChooseEditor(const EditorCandidates& candidates) {
         return choice;
     }
     choice.kind = EditorKind::Web;
-    choice.label = "Open Word for the web";
-    choice.target = kWordForTheWebUrl;
+    choice.label = settings::WebEditorLabel(webEditor);
+    choice.target = settings::WebEditorUrl(webEditor);
     return choice;
 }
 

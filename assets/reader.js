@@ -44,6 +44,7 @@
     tabStrip: document.getElementById("tabStrip"),
     settingsButton: document.getElementById("settingsButton"),
     settingsLanguage: document.getElementById("settingsLanguage"),
+    settingsWebEditor: document.getElementById("settingsWebEditor"),
     settingsUpdateCheck: document.getElementById("settingsUpdateCheck"),
     settingsUpdates: document.getElementById("settingsUpdates"),
     settingsVersion: document.getElementById("settingsVersion"),
@@ -243,6 +244,9 @@
   // colours.
   var PAGE_COLORS = ["paper", "theme"];
   var currentPageColor = "paper";
+  // Which web page the editor button opens when the host finds no desktop
+  // editor: word or google. The host saves it and sends the matching label.
+  var currentWebEditor = "word";
   // The colours the open document names (Fixups.colorPalette) and its theme
   // part's colours, for the page that follows a dark theme.
   var documentColors = { palette: [], theme: {} };
@@ -528,6 +532,10 @@
     hostEditorName = typeof editor.label === "string" ? editor.label : "";
     host.editorLabel = Wording.editorActionLabel(hostEditorName, language);
     host.tabs = data.tabs === true;
+    // A host that saves the web editor sends the setting; an older one sends
+    // none and the page offers no choice that could not be saved.
+    elements.settingsWebEditor.hidden = typeof data.webEditor !== "string";
+    currentWebEditor = data.webEditor === "google" ? "google" : "word";
     isMac = host.platform === "macos" || (!host.platform && isMac);
     root.dataset.platform = host.platform;
     // A host that saves the language sends the setting and the system
@@ -6995,6 +7003,9 @@
     elements.settingsPanel.querySelectorAll('input[name="settings-language"]').forEach(function (input) {
       input.checked = input.value === languageSetting;
     });
+    elements.settingsPanel.querySelectorAll('input[name="settings-web-editor"]').forEach(function (input) {
+      input.checked = input.value === currentWebEditor;
+    });
   }
 
   function placeSettingsPanel() {
@@ -7076,6 +7087,9 @@
     } else if (input.name === "settings-page") {
       applyPageColor(input.value);
       post({ type: "setPageColor", pageColor: currentPageColor });
+    } else if (input.name === "settings-web-editor") {
+      currentWebEditor = input.value === "google" ? "google" : "word";
+      post({ type: "setWebEditor", webEditor: currentWebEditor });
     } else if (input.name === "settings-language") {
       chooseLanguage(input.value);
     }
