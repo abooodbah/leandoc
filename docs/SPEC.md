@@ -286,10 +286,14 @@ Common to all hosts:
   click, never inside the reader, never through a shell.
 - **Open in editor:** resolve once per launch and report the label in `host`.
   Order: Microsoft Word, then LibreOffice, then the system default handler for
-  the extension if it is not LeanDoc itself, then Word for the web in the
-  browser (`https://www.office.com/launch/word`, with a status message
-  explaining that the file must be uploaded there). macOS also checks Pages
-  after LibreOffice. Launch with an argument vector, never a shell string.
+  the extension if it is not LeanDoc itself, then the web editor in the
+  browser, with a status message explaining that the file must be uploaded
+  there. The web editor is a setting: Word for the web
+  (`https://www.office.com/launch/word`, the default) or Google Docs
+  (`https://docs.google.com/document/u/0/`, label "Open Google Docs"). The
+  setting changes only which page opens when no other editor is found. LeanDoc
+  opens the page and does not sign in or upload the file. macOS also checks
+  Pages after LibreOffice. Launch with an argument vector, never a shell string.
 - Single instance: a second launch hands its paths to the running window and
   exits (Windows `WM_COPYDATA` as LeanMark; Linux `GApplication` with
   `G_APPLICATION_HANDLES_OPEN`). macOS uses NSDocument windows with system
