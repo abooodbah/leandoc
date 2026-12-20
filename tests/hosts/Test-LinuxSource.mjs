@@ -91,8 +91,8 @@ assert.match(main, /g_application_get_is_remote/,
   "a second launch forwards and exits");
 
 assert.match(editor, /Open in LibreOffice/);
-assert.match(editor, /Open Word for the web/);
-assert.match(editor, /https:\/\/www\.office\.com\/launch\/word/);
+assert.match(editor, /WebEditorLabel\(/, "the web fallback follows the web editor setting");
+assert.match(editor, /WebEditorUrl\(/, "the web fallback follows the web editor setting");
 
 assert.match(hosts, /pkg_check_modules\(GTK4[^\n]*gtk4>=4\.10/);
 assert.match(hosts, /pkg_check_modules\(WEBKITGTK[^\n]*webkitgtk-6\.0>=2\.44/);

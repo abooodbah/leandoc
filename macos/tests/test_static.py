@@ -143,8 +143,9 @@ def main() -> int:
     contains_all(editor, [
         "URLForApplicationToOpenContentType",
         "IsSelf(",
-        "https://www.office.com/launch/word",
-        "Upload the file there",
+        "WebEditorUrl(",
+        "WebEditorOpenedMessage(",
+        "LeanDocWebEditor",
         "openURLs:@[ fileURL ]",
     ], "open-in-editor")
 

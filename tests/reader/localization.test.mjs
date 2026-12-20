@@ -27,7 +27,7 @@ const LANGUAGES = ["zh-CN", "ja"];
 // family (the Lean apps), the formats, runtimes and products it names, units,
 // and the names on keys.
 const LATIN_NAMES = [
-  "LeanDoc 0.1", "LeanDoc", "Lean", "api.github.com", "GitHub", "IP", "Word for the web", "Word 97-2003", "Word", "Microsoft Edge",
+  "LeanDoc 0.1", "LeanDoc", "Lean", "api.github.com", "GitHub", "IP", "Word for the web", "Google", "Word 97-2003", "Word", "Microsoft Edge",
   "WebView2 Runtime", "WebView2", "Windows", "Linux", "macOS", "SmartArt", "ActiveX", "OpenDocument",
   "Rich Text Format", "DDE", "DTD", "XML", "UTF-8", "MiB", "MB", "KB",
   "Ctrl", "Shift", "Cmd", "Esc", "Enter", "Tab", "Home", "End", "Delete", "Page Up",
@@ -424,4 +424,52 @@ test("every host saves the language and opens the reader in it", () => {
   assert.match(mac, /LeanDocLanguage/, "macOS saves LeanDocLanguage");
   assert.match(mac, /setLanguage/, "macOS handles setLanguage");
   assert.match(mac, /settings::ReaderUrl\(/, "macOS opens reader.html?lang= through ReaderUrl");
+});
+
+test("the web editor setting and its two messages come in every language", () => {
+  const keys = ["settings.webEditor", "settings.webEditorWord", "settings.webEditorGoogle",
+    "settings.webEditorNote", "editor.openGoogleDocs", "host.googleDocs"];
+  for (const key of keys) {
+    assert.ok(english[key], `${key} has English text`);
+    for (const language of LANGUAGES) {
+      assert.ok(tables[language][key], `${key} has ${language} text`);
+    }
+  }
+  assert.equal(english["editor.openGoogleDocs"], "Open Google Docs");
+  // The label and the message come from ReaderSettings.h; the page reads
+  // them back in the interface language.
+  const settings = read("src/core/ReaderSettings.h");
+  const label = /"(Open Google Docs)"/.exec(settings);
+  const message = /"(Google Docs opened in your browser\.[^"]*)"/.exec(settings);
+  assert.ok(label && message, "ReaderSettings.h holds the Google Docs label and message");
+  assert.equal(english["host.googleDocs"], message[1], "the message in the table is the one the hosts send");
+  for (const language of LANGUAGES) {
+    const shownMessage = strings.hostText(language, message[1]);
+    assert.notEqual(shownMessage, message[1], `${language} message is translated`);
+    assert.ok(hasHan(shownMessage) || hasKana(shownMessage), `${language} message is not English`);
+    const shownLabel = Wording.editorActionLabel(label[1], language);
+    assert.equal(shownLabel, tables[language]["editor.openGoogleDocs"], `${language} button label`);
+    assert.notEqual(shownLabel, label[1]);
+  }
+  assert.equal(Wording.editorActionLabel("Open Google Docs", "en"), "Open Google Docs");
+});
+
+test("every host saves the web editor and sends it to the reader", () => {
+  const settings = read("src/core/ReaderSettings.h");
+  for (const name of ["ParseWebEditor", "WebEditorName", "IsWebEditorName", "WebEditorUrl",
+    "WebEditorLabel", "WebEditorOpenedMessage"]) {
+    assert.match(settings, new RegExp(`\\b${name}\\(`), `ReaderSettings.h has ${name}`);
+  }
+  const windows = read("src/windows/App.cpp");
+  assert.match(windows, /L"WebEditor"/, "Windows saves WebEditor");
+  assert.match(windows, /"setWebEditor"/, "Windows handles setWebEditor");
+  assert.match(windows, /\\"webEditor\\"/, "Windows sends webEditor in the host message");
+  const linux = read("src/linux/LinuxApp.cpp");
+  assert.match(linux, /"Reader",\s*"WebEditor"/, "Linux saves [Reader] WebEditor");
+  assert.match(linux, /"setWebEditor"/, "Linux handles setWebEditor");
+  assert.match(linux, /\\"webEditor\\"/, "Linux sends webEditor in the host message");
+  const mac = read("macos/src/LDDocumentWindowController.mm") + read("macos/src/LDEditor.mm");
+  assert.match(mac, /LeanDocWebEditor/, "macOS saves LeanDocWebEditor");
+  assert.match(mac, /setWebEditor/, "macOS handles setWebEditor");
+  assert.match(mac, /@"webEditor"/, "macOS sends webEditor in the host message");
 });

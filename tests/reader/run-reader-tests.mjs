@@ -2466,6 +2466,41 @@ describe("chrome interactions (VIEW-01)", () => {
     });
   });
 
+  test("the web editor setting is shown, saved through the host, and follows the host's label", async () => {
+    await withHost({}, async (host) => {
+      await host.send({ type: "host", platform: "linux", version: "0.1.0", editor: { kind: "web", label: "Open Word for the web" }, tabs: true });
+      assert.equal(await host.page.isVisible("#settingsWebEditor"), false, "a host that saves no web editor offers no choice");
+    });
+    await withHost({}, async (host) => {
+      await host.send({ type: "empty", recent: [] });
+      await host.send({ type: "host", platform: "linux", version: "0.1.0", editor: { kind: "web", label: "Open Word for the web" }, webEditor: "word", tabs: true });
+      await host.page.click("#settingsButton");
+      assert.equal(await host.page.isVisible("#settingsWebEditor"), true);
+      const labels = await host.page.$$eval('input[name="settings-web-editor"]', (inputs) =>
+        inputs.map((input) => [input.value, input.checked, input.closest("label").textContent.trim()]));
+      assert.deepEqual(labels, [["word", true, "Word for the web"], ["google", false, "Google Docs"]]);
+      const posted = host.waitFor((message) => message.type === "setWebEditor");
+      await host.page.check('input[name="settings-web-editor"][value="google"]');
+      assert.deepEqual(await posted, { type: "setWebEditor", webEditor: "google" });
+      await host.send({ type: "host", platform: "linux", version: "0.1.0", editor: { kind: "web", label: "Open Google Docs" }, webEditor: "google", tabs: true });
+      assert.equal(await host.page.isChecked('input[name="settings-web-editor"][value="google"]'), true);
+      await host.send({ type: "host", platform: "linux", version: "0.1.0", editor: { kind: "web", label: "Open Word for the web" }, webEditor: "bing", tabs: true });
+      assert.equal(await host.page.isChecked('input[name="settings-web-editor"][value="word"]'), true,
+        "an unknown web editor reads as Word for the web");
+    });
+  });
+
+  test("the editor button and the toast name Google Docs when the host sends it", async () => {
+    await withHost({}, async (host) => {
+      await openFixture(host, "headings.docx");
+      await host.send({ type: "host", platform: "linux", version: "0.1.0", editor: { kind: "web", label: "Open Google Docs" }, webEditor: "google", tabs: true });
+      assert.equal(await host.page.textContent("#editorButton"), "Open Google Docs");
+      await host.send({ type: "status", message: "Google Docs opened in your browser. Upload the file there to read or edit it.", tone: "info" });
+      assert.equal(await host.page.textContent("#statusToast"),
+        "Google Docs opened in your browser. Upload the file there to read or edit it.");
+    });
+  });
+
   test("status messages show a toast", async () => {
     await withHost({}, async (host) => {
       await host.send({ type: "status", message: "Word for the web opened. Upload the file there to edit it.", tone: "info" });
