@@ -228,6 +228,32 @@ def page_color(build):
     print(f"page colour: {seen}", flush=True)
 
 
+def web_editor(build):
+    """The web editor is saved and comes back on the next launch; Word for the web is the default."""
+    config = Path(tempfile.mkdtemp(prefix="leandoc-webeditor-"))
+    checked = "(document.querySelector('input[name=\"settings-web-editor\"]:checked') || {}).value"
+    try:
+        seen = []
+        for choice in ("google", "bing"):
+            with Session(build, [], config_dir=config) as app:
+                app.wait("document.documentElement.dataset.renderState === 'empty'")
+                seen.append(app.eval(checked))
+                app.js("webkit.messageHandlers.leandoc.postMessage(JSON.stringify({type: 'setWebEditor', "
+                       "webEditor: " + json.dumps(choice) + "})); return 1")
+                time.sleep(0.5)
+            stored = (config / "leandoc" / "settings.ini").read_text()
+            match = re.search(r"^WebEditor=(.*)$", stored, re.M)
+            seen.append(match.group(1) if match else None)
+        with Session(build, [], config_dir=config) as app:
+            app.wait("document.documentElement.dataset.renderState === 'empty'")
+            seen.append(app.eval(checked))
+    finally:
+        shutil.rmtree(config, ignore_errors=True)
+    check(seen == ["word", "google", "google", "google", "google"],
+          f"the web editor is saved and restored, an unknown one is refused: {seen}")
+    print(f"web editor: {seen}", flush=True)
+
+
 def images(build):
     fixture = ROOT / "tests" / "fixtures" / "features" / "images.docx"
     with Session(build, [fixture]) as app:
@@ -277,7 +303,7 @@ def keyboard_focus(build):
 def main():
     build = Build.find(sys.argv[1] if len(sys.argv) > 1 else None)
     os.environ.setdefault("WEBKIT_DISABLE_COMPOSITING_MODE", "1")
-    for step in (fallbacks, context_menu, crash_cap, non_utf8_names, themes, page_color, images,
+    for step in (fallbacks, context_menu, crash_cap, non_utf8_names, themes, page_color, web_editor, images,
                  keyboard_focus):
         wait_for_no_leftovers()
         try:
