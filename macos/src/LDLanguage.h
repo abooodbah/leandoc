@@ -30,7 +30,7 @@ static inline NSString *LDSystemLanguage(void) {
     return first != nil ? first : @"";
 }
 
-// "en", "zh-CN", or "ja".
+// "en", "zh-CN", "ja", or "ru".
 static inline const char *LDInterfaceLanguage(void) {
     NSString *system = LDSystemLanguage();
     return leandoc::settings::ResolveInterfaceLanguage(
