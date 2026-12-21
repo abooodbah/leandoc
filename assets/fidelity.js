@@ -1043,7 +1043,7 @@
         "shortcut.minimize": "Свернуть окно",
         "shortcut.hide": "Скрыть LeanDoc",
         "shortcut.quit": "Завершить LeanDoc",
-        "key.tabRange": "Ctrl+1 до Ctrl+8",
+        "key.tabRange": "Ctrl+1 – Ctrl+8",
         "key.rightArrow": "Стрелка вправо",
         "key.leftArrow": "Стрелка влево",
         "list.pair": " и ",
