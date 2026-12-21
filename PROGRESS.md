@@ -109,6 +109,13 @@ Decisions taken here (the owner can change them):
   `$XDG_CONFIG_HOME/leandoc/settings.ini` group `[Reader]`, macOS
   `NSUserDefaults` (`LeanDocTheme`, `LeanDocPageColor`).
 
+## LeanDoc 0.7.0
+
+- The 0.7.0 version bump: the Web editor setting, Word for the web or Google
+  Docs (#93, for #92), and the Russian interface (#94); a minor release,
+  since it adds features. Then the release tag, the Store package workflow
+  for the tag, and the post-release pull request.
+
 ## LeanDoc 0.6.2
 
 - The 0.6.2 version bump: page view follows Word's page breaks more often

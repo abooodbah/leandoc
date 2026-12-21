@@ -39,6 +39,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.7.0" date="2026-12-21">
+      <description>
+        <p>A Web editor setting chooses whether the editor button opens Word for the web or Google Docs when no desktop editor is found, and LeanDoc now has a Russian interface.</p>
+      </description>
+    </release>
     <release version="0.6.2" date="2026-12-15">
       <description>
         <p>Page view starts more pages where Word does in long documents: headings, nested tables, table rows, contents lines with tabs, page breaks and letter spacing follow Word more closely.</p>
