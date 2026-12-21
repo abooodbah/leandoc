@@ -1,4 +1,4 @@
-// The interface strings in English, Simplified Chinese, and Japanese, and the
+// The interface strings in English, Simplified Chinese, Japanese, and Russian, and the
 // wording for the fidelity bar and the fallback pages. Pure functions, usable
 // in the page (window.LeanDocText) and in Node for unit tests.
 (function (root, factory) {
@@ -12,7 +12,7 @@
   "use strict";
 
   // BEGIN interface strings
-  // The interface in English, Simplified Chinese, and Japanese. English is
+  // The interface in English, Simplified Chinese, Japanese, and Russian. English is
   // the fallback for any key another table lacks. reader.html starts in
   // English and marks each string with data-i18n (text) or
   // data-i18n-<attribute>. Keys stay ASCII; {name} placeholders are filled by
@@ -898,10 +898,336 @@
         "native.menuMinimize": "しまう",
         "native.menuZoom": "拡大/縮小",
         "native.menuBringAllToFront": "すべてを手前に移動"
+      },
+      ru: {
+        "app.currentDocument": "Текущий документ",
+        "app.tagline": "Просмотр документов Word",
+        "toolbar.label": "Элементы управления просмотром",
+        "find.label": "Поиск в документе",
+        "find.placeholder": "Найти",
+        "find.title": "Поиск в документе (Ctrl+F, F3)",
+        "view.label": "Вид",
+        "view.page": "Страница",
+        "view.pageTitle": "Постраничный вид (Ctrl+Shift+V)",
+        "view.reading": "Чтение",
+        "view.readingTitle": "Режим чтения (Ctrl+Shift+V)",
+        "view.pageWordOnly": "Постраничный вид доступен только для файлов Word. Файлы OpenDocument открываются в режиме чтения.",
+        "zoom.label": "Масштаб",
+        "zoom.out": "Уменьшить",
+        "zoom.outTitle": "Уменьшить (Ctrl+-)",
+        "zoom.in": "Увеличить",
+        "zoom.inTitle": "Увеличить (Ctrl++)",
+        "zoom.valueTitle": "По ширине или 100% (Ctrl+0)",
+        "zoom.valueLabelAuto": "Масштаб {percent}. Нажмите, чтобы вписать по ширине.",
+        "zoom.valueLabelFit": "Масштаб {percent}, по ширине. Нажмите, чтобы вернуть 100%.",
+        "zoom.autoTitle": "Нажмите, чтобы вписать по ширине (Ctrl+0 сбрасывает)",
+        "zoom.fitTitle": "По ширине. Нажмите, чтобы вернуть 100% (Ctrl+0 сбрасывает)",
+        "theme.system": "Системная",
+        "theme.light": "Светлая",
+        "theme.dark": "Тёмная",
+        "theme.dim": "Приглушённая",
+        "theme.dusk": "Сумерки",
+        "theme.systemShown": "Системная ({theme})",
+        "theme.buttonLabel": "Тема: {name}. Нажмите, чтобы сменить тему.",
+        "theme.buttonTitle": "Тема: {name} (Ctrl+Shift+T)",
+        "settings.buttonLabel": "Настройки и сочетания клавиш",
+        "settings.buttonTitle": "Настройки и сочетания клавиш (Ctrl+/)",
+        "open.button": "Открыть",
+        "open.title": "Открыть документ (Ctrl+O)",
+        "tabs.label": "Открытые документы",
+        "tabs.closeTitle": "Закрыть (Ctrl+W)",
+        "fidelity.label": "Замечания о точности отображения",
+        "fidelity.details": "Подробнее",
+        "fidelity.hideDetails": "Скрыть подробности",
+        "fidelity.collapse": "Свернуть",
+        "fidelity.expand": "Развернуть",
+        "fidelity.collapseLabel": "Свернуть замечания о точности отображения",
+        "fidelity.expandLabel": "Развернуть замечания о точности отображения",
+        "outline.label": "Структура документа",
+        "outline.title": "Структура",
+        "outline.hide": "Скрыть структуру",
+        "outline.show": "Показать структуру",
+        "outline.untitled": "Раздел без названия",
+        "document.label": "Документ",
+        "empty.title": "Читайте документы Word без офисного пакета.",
+        "empty.message": "Откройте файл .docx, чтобы прочитать его здесь. LeanDoc не запускает макросы и не загружает ничего, на что ссылается документ.",
+        "empty.openButton": "Открыть документ",
+        "fallback.openButton": "Открыть другой документ",
+        "recent.title": "Недавние",
+        "recent.clear": "Очистить список",
+        "recent.itemLabel": "Открыть {name}, {path}",
+        "settings.title": "Настройки",
+        "settings.close": "Закрыть настройки",
+        "settings.closeTitle": "Закрыть (Esc)",
+        "settings.theme": "Тема",
+        "settings.view": "Вид",
+        "settings.pageColor": "Цвет страницы",
+        "settings.paper": "Белый, как бумага",
+        "settings.themeColours": "Цвета темы",
+        "settings.webEditor": "Веб-редактор",
+        "settings.webEditorWord": "Word for the web",
+        "settings.webEditorGoogle": "Google Документы",
+        "settings.webEditorNote": "Открывается в браузере, если не найден настольный редактор. Загрузить туда файл нужно самостоятельно.",
+        "settings.fitWidth": "По ширине",
+        "settings.reset": "Сбросить",
+        "settings.shortcuts": "Сочетания клавиш",
+        "settings.language": "Язык",
+        "settings.languageSystem": "Как в системе",
+        "settings.updates": "Обновления",
+        "settings.updateCheck": "Проверять наличие новой версии раз в день",
+        "settings.updateNote": "LeanDoc запрашивает у GitHub (api.github.com) номер последнего выпуска. GitHub видит ваш IP-адрес. По умолчанию выключено.",
+        "settings.version": "LeanDoc {version}",
+        "update.label": "Новая версия",
+        "update.available": "Доступна версия {version}.",
+        "update.open": "Открыть страницу выпуска",
+        "update.commandLabel": "Для обновления выполните:",
+        "update.commandNote": "В менеджере пакетов новой версии может ещё не быть.",
+        "update.dismiss": "Закрыть",
+        "settings.defaultApp": "Сделать LeanDoc приложением по умолчанию для документов Word",
+        "settings.defaultAppNote": "Открывает параметры Windows, где вы выбираете LeanDoc. LeanDoc сам никогда не меняет приложение по умолчанию.",
+        "settings.sourceLink": "Исходный код и сообщения об ошибках",
+        "settings.otherApps": "Другие приложения Lean",
+        "first.title": "Добро пожаловать в LeanDoc",
+        "first.announce": "Добро пожаловать в LeanDoc. Первые настройки находятся под панелью инструментов.",
+        "first.save": "Сохранить",
+        "first.later": "Не сейчас",
+        "first.never": "Больше не спрашивать",
+        "identity.untitled": "Без названия",
+        "identity.notShown": "Не показан",
+        "identity.opening": "Открывается",
+        "identity.onePage": "1 страница",
+        "identity.pages": "{count} страниц",
+        "identity.pages.one": "{count} страница",
+        "identity.pages.few": "{count} страницы",
+        "identity.readingView": "Режим чтения",
+        "fallback.notShownTitle": "Этот документ не удалось показать",
+        "fallback.layoutFailed": "LeanDoc не смог разметить этот документ.",
+        "link.blocked": "LeanDoc открывает только веб-ссылки и адреса электронной почты.",
+        "copy.done": "Документ скопирован как текст.",
+        "copy.failed": "LeanDoc не смог скопировать в буфер обмена.",
+        "status.rendererMissing": "LeanDoc не смог загрузить модуль отображения документов.",
+        "editor.openIn": "Открыть в {name}",
+        "editor.openDefault": "Открыть в приложении по умолчанию",
+        "editor.openWeb": "Открыть Word for the web",
+        "editor.openGoogleDocs": "Открыть Google Документы",
+        "editor.title": "{label} (Ctrl+Shift+E)",
+        "group.reader": "Просмотр",
+        "group.settings": "Панель настроек",
+        "group.tabs": "Вкладки",
+        "group.find": "Поле поиска",
+        "group.tabStrip": "Полоса вкладок",
+        "group.menu": "Меню",
+        "shortcut.open": "Открыть документ",
+        "shortcut.find": "Найти в документе",
+        "shortcut.nextMatch": "Следующее совпадение",
+        "shortcut.previousMatch": "Предыдущее совпадение",
+        "shortcut.reload": "Перезагрузить с диска",
+        "shortcut.switchView": "Переключить постраничный вид и режим чтения",
+        "shortcut.theme": "Сменить тему",
+        "shortcut.editor": "Открыть в редакторе",
+        "shortcut.copy": "Скопировать весь текст",
+        "shortcut.zoomIn": "Увеличить",
+        "shortcut.zoomOut": "Уменьшить",
+        "shortcut.zoomReset": "Сбросить масштаб",
+        "shortcut.settings": "Настройки и сочетания клавиш",
+        "shortcut.closePanel": "Закрыть панель настроек",
+        "shortcut.nextTab": "Следующая вкладка",
+        "shortcut.previousTab": "Предыдущая вкладка",
+        "shortcut.closeTab": "Закрыть вкладку",
+        "shortcut.tabByPosition": "Перейти на вкладку по номеру",
+        "shortcut.lastTab": "Перейти на последнюю вкладку",
+        "shortcut.clearSearch": "Очистить поиск",
+        "shortcut.firstTab": "Первая вкладка",
+        "shortcut.lastTabStrip": "Последняя вкладка",
+        "shortcut.closeWindow": "Закрыть окно",
+        "shortcut.minimize": "Свернуть окно",
+        "shortcut.hide": "Скрыть LeanDoc",
+        "shortcut.quit": "Завершить LeanDoc",
+        "key.tabRange": "от Ctrl+1 до Ctrl+8",
+        "key.rightArrow": "Стрелка вправо",
+        "key.leftArrow": "Стрелка влево",
+        "list.pair": " и ",
+        "list.separator": ", ",
+        "list.last": " и ",
+        "fidelity.count": "{count} {noun}",
+        "fidelity.hiddenSentence": "В документе есть {list}. LeanDoc этого не отображает.",
+        "fidelity.alsoSentence": "Также в нём есть {list}.",
+        "fidelity.containsSentence": "В документе есть {list}.",
+        "fidelity.summaryHidden": "Часть содержимого этого документа не отображается.",
+        "fidelity.summaryNotice": "В этом документе есть замечание.",
+        "fidelity.summaryNotices": "В этом документе есть замечания.",
+        "fidelity.statusNotDisplayed": "Не отображается",
+        "fidelity.statusNoted": "Отмечено",
+        "notice.tracked-changes.phrase": "отслеживаемые изменения (показаны как принятые)",
+        "notice.tracked-changes.status": "Показаны как принятые",
+        "notice.comments.phrase": "примечания (скрыты)",
+        "notice.comments.status": "Скрыты",
+        "notice.macros.phrase": "макросы (не запускаются)",
+        "notice.macros.status": "Не запускаются",
+        "notice.remote-template.phrase": "удалённый шаблон (не загружается)",
+        "notice.remote-template.status": "Не загружается",
+        "notice.remote-image.phrase": "удалённые изображения (не загружаются)",
+        "notice.remote-image.status": "Не загружаются",
+        "notice.external-content.phrase": "внешнее содержимое (не загружается)",
+        "notice.external-content.status": "Не загружается",
+        "notice.dde-field.phrase": "поля DDE (не запускаются)",
+        "notice.dde-field.status": "Не запускаются",
+        "notice.embedded-fonts.phrase": "встроенные шрифты (используются системные шрифты)",
+        "notice.embedded-fonts.status": "Используются системные шрифты",
+        "noun.text-box.one": "текстовое поле",
+        "noun.text-box.other": "текстовые поля",
+        "noun.text-box.few": "текстовых поля",
+        "noun.text-box.many": "текстовых полей",
+        "noun.equation.one": "формула",
+        "noun.equation.other": "формулы",
+        "noun.equation.few": "формулы",
+        "noun.equation.many": "формул",
+        "noun.chart.one": "диаграмма",
+        "noun.chart.other": "диаграммы",
+        "noun.chart.few": "диаграммы",
+        "noun.chart.many": "диаграмм",
+        "noun.smart-art.one": "графический объект SmartArt",
+        "noun.smart-art.other": "графические объекты SmartArt",
+        "noun.smart-art.few": "графических объекта SmartArt",
+        "noun.smart-art.many": "графических объектов SmartArt",
+        "noun.shape.one": "фигура",
+        "noun.shape.other": "фигуры",
+        "noun.shape.few": "фигуры",
+        "noun.shape.many": "фигур",
+        "noun.ole-object.one": "внедрённый объект",
+        "noun.ole-object.other": "внедрённые объекты",
+        "noun.ole-object.few": "внедрённых объекта",
+        "noun.ole-object.many": "внедрённых объектов",
+        "noun.activex.one": "элемент ActiveX",
+        "noun.activex.other": "элементы ActiveX",
+        "noun.activex.few": "элемента ActiveX",
+        "noun.activex.many": "элементов ActiveX",
+        "noun.alt-chunk.one": "импортированный блок содержимого",
+        "noun.alt-chunk.other": "импортированные блоки содержимого",
+        "noun.alt-chunk.few": "импортированных блока содержимого",
+        "noun.alt-chunk.many": "импортированных блоков содержимого",
+        "noun.tracked-changes.one": "отслеживаемое изменение",
+        "noun.tracked-changes.other": "отслеживаемые изменения",
+        "noun.tracked-changes.few": "отслеживаемых изменения",
+        "noun.tracked-changes.many": "отслеживаемых изменений",
+        "noun.comments.one": "примечание",
+        "noun.comments.other": "примечания",
+        "noun.comments.few": "примечания",
+        "noun.comments.many": "примечаний",
+        "noun.macros.one": "проект макросов",
+        "noun.macros.other": "проекты макросов",
+        "noun.macros.few": "проекта макросов",
+        "noun.macros.many": "проектов макросов",
+        "noun.remote-template.one": "удалённый шаблон",
+        "noun.remote-template.other": "удалённые шаблоны",
+        "noun.remote-template.few": "удалённых шаблона",
+        "noun.remote-template.many": "удалённых шаблонов",
+        "noun.remote-image.one": "удалённое изображение",
+        "noun.remote-image.other": "удалённые изображения",
+        "noun.remote-image.few": "удалённых изображения",
+        "noun.remote-image.many": "удалённых изображений",
+        "noun.external-content.one": "ссылка на внешнее содержимое",
+        "noun.external-content.other": "ссылки на внешнее содержимое",
+        "noun.external-content.few": "ссылки на внешнее содержимое",
+        "noun.external-content.many": "ссылок на внешнее содержимое",
+        "noun.dde-field.one": "поле DDE",
+        "noun.dde-field.other": "поля DDE",
+        "noun.dde-field.few": "поля DDE",
+        "noun.dde-field.many": "полей DDE",
+        "noun.embedded-fonts.one": "встроенный шрифт",
+        "noun.embedded-fonts.other": "встроенные шрифты",
+        "noun.embedded-fonts.few": "встроенных шрифта",
+        "noun.embedded-fonts.many": "встроенных шрифтов",
+        "kind.legacy-doc.title": "Документ Word 97-2003",
+        "kind.legacy-doc.message": "Это документ Word 97-2003 (.doc). LeanDoc 0.1 читает только файлы .docx.",
+        "kind.encrypted-ooxml.title": "Документ защищён паролем",
+        "kind.encrypted-ooxml.message": "Этот документ защищён паролем. LeanDoc не открывает защищённые документы.",
+        "kind.rtf.title": "Документ Rich Text Format",
+        "kind.rtf.message": "Это документ Rich Text Format (.rtf). LeanDoc 0.1 читает только файлы .docx.",
+        "kind.odt.title": "Текст OpenDocument",
+        "kind.odt.message": "Это текстовый файл OpenDocument (.odt). LeanDoc 0.1 читает только файлы .docx.",
+        "kind.not-a-document.title": "Не документ Word",
+        "kind.not-a-document.message": "Этот файл не является документом Word. LeanDoc читает только файлы .docx.",
+        "fallback.couldNotOpen": "Не удалось открыть этот документ",
+        "fallback.couldNotRead": "LeanDoc не смог прочитать этот документ.",
+        "fallback.couldNotShow": "LeanDoc не смог показать этот документ.",
+        "error.too-large": "Этот файл больше предела LeanDoc в 256 МБ.",
+        "error.not-a-zip": "Этот файл не является корректным документом Word.",
+        "error.corrupt-zip": "Этот документ повреждён и не может быть прочитан.",
+        "error.too-many-entries": "В этом документе больше частей, чем читает LeanDoc.",
+        "error.part-too-large": "Одна из частей этого документа больше предела LeanDoc.",
+        "error.compression-ratio": "Этот документ при распаковке намного превышает размер файла, поэтому LeanDoc прекратил чтение.",
+        "error.unsafe-entry-name": "В этом документе есть часть с небезопасным именем, поэтому LeanDoc прекратил чтение.",
+        "error.duplicate-entry": "В этом документе есть повторяющиеся части, поэтому LeanDoc прекратил чтение.",
+        "error.encrypted-entry": "В этом документе есть зашифрованные части. LeanDoc не открывает защищённые документы.",
+        "error.missing-main-part": "В этом файле нет основной части документа Word.",
+        "error.xml-doctype": "В этом документе есть объявление типа документа, которое LeanDoc отказывается читать.",
+        "error.xml-malformed": "В этом документе некорректный XML, поэтому его нельзя прочитать.",
+        "error.xml-too-deep": "Вложенность в этом документе глубже, чем читает LeanDoc.",
+        "error.read-failed": "LeanDoc не смог прочитать этот файл.",
+        "error.renderer-stopped": "Модуль отображения LeanDoc несколько раз останавливался при показе этого документа. Нажмите F5, чтобы повторить попытку.",
+        "host.unsupportedType": "LeanDoc открывает файлы .docx, .dotx, .docm, .dotm, .doc, .rtf и .odt.",
+        "host.tooManyTabs": "LeanDoc держит открытыми не более 64 вкладок. Закройте одну, чтобы открыть другую.",
+        "host.stillChanging": "Файл ещё изменяется или его нельзя прочитать. Остаётся последний полный вид.",
+        "host.windowsNoPicker": "Windows не удалось открыть окно выбора файла.",
+        "host.movedOrDeleted": "Файл перемещён или удалён. Остаётся последний полный вид.",
+        "host.webAndEmailOnly": "LeanDoc открывает только веб-ссылки и адреса электронной почты.",
+        "host.windowsNoLink": "Windows не удалось открыть эту ссылку.",
+        "host.wordForTheWeb": "Word for the web открыт в браузере. Загрузите туда файл, чтобы прочитать или изменить его.",
+        "host.googleDocs": "Google Документы открыты в браузере. Загрузите туда файл, чтобы прочитать или изменить его.",
+        "host.noEditor": "LeanDoc не смог запустить редактор.",
+        "host.linuxNoBrowser": "Linux не удалось открыть браузер.",
+        "host.linuxNoLink": "Linux не удалось открыть эту ссылку.",
+        "host.localFilesOnly": "LeanDoc может открывать только локальные файлы.",
+        "host.macNoLink": "macOS не удалось открыть эту ссылку.",
+        "host.macNoBrowser": "macOS не удалось открыть браузер.",
+        "core.noWordPart": "В этом файле нет части документа Word.",
+        "core.notWord": "Этот файл не является документом Word.",
+        "core.outOfMemory": "LeanDoc не хватило памяти, чтобы прочитать этот файл.",
+        "core.notFound": "LeanDoc не нашёл этот файл.",
+        "core.folder": "Этот путь ведёт к папке, а не к документу.",
+        "core.regularOnly": "LeanDoc может читать только обычные файлы.",
+        "core.regularFilesOnly": "LeanDoc открывает только обычные файлы.",
+        "core.noMeasure": "LeanDoc не смог определить размер этого файла.",
+        "core.readFailed": "LeanDoc не смог прочитать этот файл.",
+        "core.unfinished": "LeanDoc не смог дочитать этот файл до конца.",
+        "core.tooLargeWindows": "Этот файл больше предела безопасности LeanDoc в 256 МиБ.",
+        "core.dtd": "В этом документе есть DTD, которое LeanDoc отказывается читать.",
+        "core.tooDeep": "Вложенность XML в этом документе глубже, чем допускает LeanDoc.",
+        "core.unsafeName": "В этом документе есть часть с небезопасным именем.",
+        "core.sameName": "В этом документе есть две части с одинаковым именем.",
+        "core.encryptedPart": "В этом документе есть зашифрованная часть.",
+        "core.compression": "В этом документе используется метод сжатия, который LeanDoc не поддерживает.",
+        "core.overCompressed": "Одна из частей этого документа сжата сильнее, чем допускает LeanDoc.",
+        "native.couldNotStart": "LeanDoc не удалось запустить",
+        "native.needsWebView2": "Для работы LeanDoc нужен Microsoft Edge WebView2 Runtime. Установите или восстановите WebView2 и повторите попытку.",
+        "native.noReaderSurface": "Windows не удалось создать область просмотра LeanDoc.",
+        "native.webView2Failed": "LeanDoc не смог инициализировать WebView2 Runtime.",
+        "native.openTitle": "Открыть документы",
+        "native.wordDocuments": "Документы Word",
+        "native.allFiles": "Все файлы",
+        "native.readOnly": "LeanDoc предназначен только для просмотра и не сохраняет документы.",
+        "native.unsupportedType": "LeanDoc открывает файлы .docx, .dotx, .docm, .dotm, .doc, .rtf и .odt.",
+        "native.menuAbout": "О программе LeanDoc",
+        "native.menuServices": "Службы",
+        "native.menuHide": "Скрыть LeanDoc",
+        "native.menuHideOthers": "Скрыть остальные",
+        "native.menuShowAll": "Показать все",
+        "native.menuQuit": "Завершить LeanDoc",
+        "native.menuFile": "Файл",
+        "native.menuOpen": "Открыть…",
+        "native.menuClose": "Закрыть",
+        "native.menuEdit": "Правка",
+        "native.menuCopy": "Скопировать",
+        "native.menuSelectAll": "Выбрать все",
+        "native.menuWindow": "Окно",
+        "native.menuMinimize": "Свернуть",
+        "native.menuZoom": "Масштаб",
+        "native.menuBringAllToFront": "Все окна на передний план"
       }
     };
 
-    var languages = ["en", "zh-CN", "ja"];
+    var languages = ["en", "zh-CN", "ja", "ru"];
     var has = Object.prototype.hasOwnProperty;
 
     // A saved or requested setting, ignoring ASCII case as the hosts do.
@@ -917,7 +1243,8 @@
     }
 
     // LeanMark's rule, and SystemInterfaceLanguage in
-    // src/core/ReaderSettings.h: ja tags pick Japanese, Simplified Chinese
+    // src/core/ReaderSettings.h: ja tags pick Japanese, ru tags pick Russian,
+    // Simplified Chinese
     // tags (zh, zh-CN, zh-SG, zh-Hans-*) pick Chinese, and Traditional
     // Chinese (zh-TW, zh-HK, zh-MO, zh-Hant-*) and anything else keep
     // English. POSIX forms such as zh_CN.UTF-8 count too.
@@ -925,6 +1252,9 @@
       var lower = String(tag || "").split(/[.@]/)[0].replace(/_/g, "-").toLowerCase();
       if (lower === "ja" || lower.indexOf("ja-") === 0) {
         return "ja";
+      }
+      if (lower === "ru" || lower.indexOf("ru-") === 0) {
+        return "ru";
       }
       if (lower !== "zh" && lower.indexOf("zh-") !== 0) {
         return "en";
@@ -1040,10 +1370,43 @@
     return text ? text.charAt(0).toUpperCase() + text.slice(1) : text;
   }
 
-  function nounFor(feature, count, shown) {
+  // The plural form a number takes: "one" or "other", and in Russian "one"
+  // (1, 21, 101), "few" (2 to 4, 22 to 24) or "many" (0, 5 to 20, 25 to 30).
+  function pluralForm(inLanguage, count) {
+    if (inLanguage !== "ru") {
+      return count === 1 ? "one" : "other";
+    }
+    var tens = count % 100;
+    var units = count % 10;
+    if (units === 1 && tens !== 11) {
+      return "one";
+    }
+    if (units >= 2 && units <= 4 && (tens < 12 || tens > 14)) {
+      return "few";
+    }
+    return "many";
+  }
+
+  // The line under the file name: "1 page", "12 pages", "21 страница".
+  function pagesText(inLanguage, count) {
+    var shown = language(inLanguage);
+    var form = pluralForm(shown, count);
+    if (shown === "ru") {
+      return t(shown, form === "many" ? "identity.pages" : "identity.pages." + form, { count: count });
+    }
+    return count === 1 ? t(shown, "identity.onePage") : t(shown, "identity.pages", { count: count });
+  }
+
+  // A noun by its count ("2 текстовых поля") when counted is true, and
+  // otherwise as the name of the kind: the singular for 1, else the plural
+  // (a label, or a word in a list after "there are").
+  function nounFor(feature, count, shown, counted) {
     var code = NOUN_CODES[feature.code] || feature.code;
-    var key = "noun." + code + (count === 1 ? ".one" : ".other");
-    var known = interfaceStrings.hasKey(key);
+    var form = counted && shown === "ru" ? pluralForm(shown, count) : count === 1 ? "one" : "other";
+    var key = "noun." + code + "." + form;
+    // The Russian forms for 2 to 4 and for 5 and more exist in its table only.
+    var known = interfaceStrings.hasKey(key) ||
+      Object.prototype.hasOwnProperty.call(interfaceStrings.tables[shown] || {}, key);
     if (shown === "en" || !known) {
       var fallback = known ? t("en", key) : feature.code;
       var own = count === 1 ? feature.singular : feature.plural;
@@ -1088,7 +1451,7 @@
         list: joinList(hidden.map(function (feature) {
           return t(shown, "fidelity.count", {
             count: feature.count,
-            noun: nounFor(feature, feature.count, shown)
+            noun: nounFor(feature, feature.count, shown, true)
           });
         }), shown)
       }));
@@ -1120,7 +1483,7 @@
     return {
       sentences: sentences,
       // Chinese and Japanese sentences follow one another without a space.
-      text: sentences.join(shown === "en" ? " " : ""),
+      text: sentences.join(shown === "en" || shown === "ru" ? " " : ""),
       summary: summary,
       hasHidden: hidden.length > 0,
       items: items
@@ -1212,6 +1575,8 @@
     describeFidelity: describeFidelity,
     describeFallback: describeFallback,
     editorActionLabel: editorActionLabel,
+    pagesText: pagesText,
+    pluralForm: pluralForm,
     strings: interfaceStrings,
     NOTICES: NOTICES
   });

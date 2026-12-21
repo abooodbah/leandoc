@@ -5319,7 +5319,7 @@
         meta.push(size);
       }
       if (view === "page") {
-        meta.push(pages === 1 ? t("identity.onePage") : t("identity.pages", { count: pages }));
+        meta.push(Wording ? Wording.pagesText(language, pages) : pages === 1 ? t("identity.onePage") : t("identity.pages", { count: pages }));
       } else {
         meta.push(t("identity.readingView"));
       }

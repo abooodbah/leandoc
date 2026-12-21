@@ -461,24 +461,24 @@ void TestReaderSettings() {
           "only paper and theme are page colours");
 }
 
-// The interface language: saved as system, en, zh-CN or ja by every host,
+// The interface language: saved as system, en, zh-CN, ja or ru by every host,
 // resolved against the system language as the reader page does (see
 // tests/reader/localization.test.mjs for the page's copy of the rule).
 void TestInterfaceLanguages() {
     namespace rs = leandoc::settings;
     using rs::Language;
     const Language all[] = {Language::System, Language::English, Language::ChineseSimplified,
-                            Language::Japanese};
-    const char* names[] = {"system", "en", "zh-CN", "ja"};
-    for (int index = 0; index < 4; ++index) {
+                            Language::Japanese, Language::Russian};
+    const char* names[] = {"system", "en", "zh-CN", "ja", "ru"};
+    for (int index = 0; index < 5; ++index) {
         Check(std::string(rs::LanguageName(all[index])) == names[index],
               "each language saves under its name");
         Check(rs::ParseLanguage(names[index]) == all[index], "each saved language reads back");
-        Check(rs::IsLanguageName(names[index]), "the four names are languages");
+        Check(rs::IsLanguageName(names[index]), "the five names are languages");
     }
     Check(rs::ParseLanguage("JA") == Language::Japanese &&
               rs::ParseLanguage("zh-cn") == Language::ChineseSimplified &&
-              rs::ParseLanguage("EN") == Language::English,
+              rs::ParseLanguage("EN") == Language::English && rs::ParseLanguage("RU") == Language::Russian,
           "saved language names ignore ASCII case");
     Check(rs::ParseLanguage("fr") == Language::System && rs::ParseLanguage("") == Language::System &&
               rs::ParseLanguage("zh-TW") == Language::System,
@@ -487,6 +487,12 @@ void TestInterfaceLanguages() {
           "unknown language names are refused");
 
     const auto system = [](const char* tag) { return std::string(rs::SystemInterfaceLanguage(tag)); };
+    for (const char* tag : {"ru", "ru-RU", "RU-ru", "ru_RU.UTF-8", "ru_RU", "ru-UA", "ru_RU@euro", "ru-Cyrl-RU"}) {
+        Check(system(tag) == "ru", "a Russian system language picks Russian");
+    }
+    for (const char* tag : {"uk-UA", "be-BY", "bg-BG", "kk-KZ", "rus", "ruthenian", "run", "r", "-ru"}) {
+        Check(system(tag) == "en", "a related or look-alike system language keeps English");
+    }
     for (const char* tag : {"ja", "ja-JP", "JA-jp", "ja_JP.UTF-8", "ja_JP", "ja_JP.eucJP"}) {
         Check(system(tag) == "ja", "a Japanese system language picks Japanese");
     }
@@ -504,29 +510,35 @@ void TestInterfaceLanguages() {
     }
     Check(std::string(rs::ResolveInterfaceLanguage(Language::System, "ja-JP")) == "ja" &&
               std::string(rs::ResolveInterfaceLanguage(Language::System, "zh-SG")) == "zh-CN" &&
-              std::string(rs::ResolveInterfaceLanguage(Language::System, "zh-TW")) == "en",
+              std::string(rs::ResolveInterfaceLanguage(Language::System, "zh-TW")) == "en" &&
+              std::string(rs::ResolveInterfaceLanguage(Language::System, "ru-RU")) == "ru",
           "System follows the system language");
     Check(std::string(rs::ResolveInterfaceLanguage(Language::English, "ja-JP")) == "en" &&
               std::string(rs::ResolveInterfaceLanguage(Language::Japanese, "en-US")) == "ja" &&
               std::string(rs::ResolveInterfaceLanguage(Language::ChineseSimplified, "ja-JP")) == "zh-CN" &&
-              std::string(rs::ResolveInterfaceLanguage(Language::ChineseSimplified, "zh-TW")) == "zh-CN",
+              std::string(rs::ResolveInterfaceLanguage(Language::ChineseSimplified, "zh-TW")) == "zh-CN" &&
+              std::string(rs::ResolveInterfaceLanguage(Language::Russian, "en-US")) == "ru" &&
+              std::string(rs::ResolveInterfaceLanguage(Language::English, "ru-RU")) == "en",
           "a chosen language overrides the system language");
 
     const char* base = "leandoc://app/reader.html";
     Check(rs::ReaderUrl(base, Language::System, "ja-JP") == "leandoc://app/reader.html?lang=ja" &&
               rs::ReaderUrl(base, Language::English, "zh-CN") == "leandoc://app/reader.html?lang=en" &&
               rs::ReaderUrl(base, Language::System, "zh-Hans") == "leandoc://app/reader.html?lang=zh-CN" &&
-              rs::ReaderUrl(base, Language::System, "zh-Hant") == "leandoc://app/reader.html?lang=en",
+              rs::ReaderUrl(base, Language::System, "zh-Hant") == "leandoc://app/reader.html?lang=en" &&
+              rs::ReaderUrl(base, Language::System, "ru-RU") == "leandoc://app/reader.html?lang=ru",
           "the reader opens with the resolved language in its query");
     Check(rs::IsReaderUrl(base, base) && rs::IsReaderUrl("leandoc://app/reader.html?lang=ja", base) &&
               rs::IsReaderUrl("leandoc://app/reader.html?lang=zh-CN", base) &&
               rs::IsReaderUrl("leandoc://app/reader.html?lang=en", base) &&
+              rs::IsReaderUrl("leandoc://app/reader.html?lang=ru", base) &&
               rs::IsReaderUrl("LEANDOC://APP/READER.HTML?lang=en", base),
           "the reader page is the reader with or without a language");
     Check(!rs::IsReaderUrl("leandoc://app/reader.html?lang=fr", base) &&
               !rs::IsReaderUrl("leandoc://app/reader.html?lang=ja&x=1", base) &&
               !rs::IsReaderUrl("leandoc://app/reader.html#lang=ja", base) &&
               !rs::IsReaderUrl("leandoc://app/reader.html?lang=JA", base) &&
+              !rs::IsReaderUrl("leandoc://app/reader.html?lang=RU", base) &&
               !rs::IsReaderUrl("leandoc://app/other.html?lang=ja", base) &&
               !rs::IsReaderUrl("leandoc://app/reader.htmlx", base) && !rs::IsReaderUrl("", base),
           "anything else is not the reader page");
@@ -537,6 +549,9 @@ void TestInterfaceLanguages() {
     Check(std::string(text::Localized(text::kOpenTitle, "ja")) == text::kOpenTitle.japanese &&
               std::string(text::Localized(text::kOpenTitle, "zh-CN")) == text::kOpenTitle.chinese,
           "native strings follow the interface language");
+    Check(std::string(text::Localized(text::kOpenTitle, "ru")) == text::kOpenTitle.russian &&
+              std::string(text::kOpenTitle.russian) == "Открыть документы",
+          "native strings come in Russian");
     Check(std::string(text::Localized(text::kOpenTitle, "fr")) == "Open documents",
           "an unknown language gives English");
     Check(std::string(text::kOpenTitle.japanese).find_first_not_of(

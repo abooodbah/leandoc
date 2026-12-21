@@ -10,8 +10,15 @@ versioning.
 - A **Web editor** setting: when no desktop editor is found, the editor button
   opens Word for the web (the default) or Google Docs, as you choose. LeanDoc
   only opens the page in your browser; you upload the file there. It does not
-  sign in to Google. The setting is in English, Simplified Chinese, and
-  Japanese.
+  sign in to Google. The setting is in English, Simplified Chinese,
+  Japanese, and Russian.
+
+- A Russian interface. LeanDoc follows a Russian system language, and Settings
+  has a Language choice for Русский. Buttons, menus, file dialogs, messages
+  and the notes about what a document contains are in Russian, with the
+  correct plural forms for page counts and the items counted in those notes.
+  Cyrillic letters are drawn with the system font, because the bundled font
+  holds Latin letters only.
 
 ## [0.6.2] - 2026-12-15
 

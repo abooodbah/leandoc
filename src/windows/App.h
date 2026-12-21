@@ -183,7 +183,7 @@ private:
     bool EffectiveDarkTheme() const;
     settings::Rgb WindowCanvas() const;
     const char* ThemeName() const;
-    // The interface language ("en", "zh-CN", or "ja") and the host's own
+    // The interface language ("en", "zh-CN", "ja", or "ru") and the host's own
     // strings in it.
     const char* InterfaceLanguage() const;
     std::wstring Text(const interface_text::NativeText& text) const;

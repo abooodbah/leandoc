@@ -120,7 +120,7 @@ def context_menu(build):
               f"only copy and edit actions remain: {sorted(actions)}")
         check(hits == [], f"no request reached the link target: {hits}")
         # The host opens the reader with its interface language in the query.
-        check(re.fullmatch(r"leandoc://app/reader\.html\?lang=(en|zh-CN|ja)", location or "") is not None,
+        check(re.fullmatch(r"leandoc://app/reader\.html\?lang=(en|zh-CN|ja|ru)", location or "") is not None,
               f"the reader did not navigate: {location}")
         print(f"context menu: actions {sorted(actions)}, requests {hits}", flush=True)
     finally:
