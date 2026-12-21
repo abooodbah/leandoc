@@ -5,7 +5,7 @@
 [execution plan](EXECUTION_PLAN.md)) and published from `main`; the Linux
 session, GitHub Actions runners for Windows, macOS, and Linux, and the reader
 in headless Chromium<br>
-**Current public release:** LeanDoc 0.6.2
+**Current public release:** LeanDoc 0.7.0
 
 This page records the result of every ID in the [test plan](TEST_PLAN.md),
 with the evidence rules of [ACCEPTANCE.md](ACCEPTANCE.md). The defects found
@@ -13,6 +13,32 @@ and how each was fixed are in the [test report](TEST_REPORT.md). Every
 figure below is a test-gate figure from a cloud session or a CI runner. None
 of them is a product claim: published figures come only from the owner's
 laptop run of `tests/owner/`.
+
+## v0.7.0 publication
+
+LeanDoc 0.7.0, a minor release, is published on
+[GitHub Releases](https://github.com/abooodbah/leandoc/releases/tag/v0.7.0).
+It adds the web editor setting (#93) and the Russian interface (#94). The
+annotated tag `v0.7.0` is on `a062c6f204e4329480936902652fa870c5368b87`, the
+merge commit of #95. Tag build
+[run 50711975246](https://github.com/abooodbah/leandoc/actions/runs/50711975246)
+published the release, and
+[run 50711975153](https://github.com/abooodbah/leandoc/actions/runs/50711975153)
+built the Store package `LeanDoc-v0.7.0-store-msix`.
+`gh attestation verify <file> --repo abooodbah/leandoc` succeeded for all
+four files below.
+
+| Asset | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `LeanDoc-v0.7.0-windows-x64.zip` | 1,206,286 | `fe1465e31e5ca4247f86253ce7efbbb5be59f1412f944dfbd25c5fd198afb7d3` |
+| `LeanDoc-v0.7.0-linux-x86_64.deb` | 780,892 | `3956259708667f4f0f5fc4245c5b9cfb1f547b952bc76cb8d267add347809581` |
+| `LeanDoc-v0.7.0-linux-x86_64.AppImage` | 1,706,488 | `7f9fc56f49814852cc0c847b84cbbec4d233784b4d5de921a144e362173bed98` |
+| `LeanDoc-v0.7.0-macos-universal-preview.zip` | 1,056,461 | `b6d10d0c542e1f7c0e19fcd6a32ba4093d65fca3f169cc80a0874e096f05ca6c` |
+
+| Check | Result |
+| --- | --- |
+| Pull requests in 0.7.0 | #93 (web editor setting), #94 (Russian interface), #95 (version bump) |
+| Distribution | Scoop and Homebrew moved to 0.7.0, Chocolatey 0.7.0 was pushed (in moderation) and winget pull request microsoft/winget-pkgs#512732 opened on 2026-12-21. The Store package for 0.7.0 is built; the Store submission follows. |
 
 ## v0.6.2 publication
 

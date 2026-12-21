@@ -1,6 +1,6 @@
 # LeanDoc: a free, read-only Word (.docx) viewer for Windows, Linux and macOS
 
-Open a .docx without Microsoft Office. LeanDoc shows the document as pages, never runs macros, and never fetches anything the document points to. MIT licensed, no telemetry. The 0.6.2 Windows download is a 1,170 KiB ZIP.
+Open a .docx without Microsoft Office. LeanDoc shows the document as pages, never runs macros, and never fetches anything the document points to. MIT licensed, no telemetry. The 0.7.0 Windows download is a 1,178 KiB ZIP.
 
 [简体中文](#简体中文) · [日本語](#日本語) · [Русский](#русский) · [Website](https://abooodbah.github.io/leandoc/) · [Microsoft Store](https://apps.microsoft.com/detail/9NSM04BJL6F6) · `winget install abooodbah.LeanDoc` · `choco install leandoc` · [Open a .docx without Word](https://abooodbah.github.io/leandoc/open-docx-without-word/) · [Releases feed (Atom)](https://github.com/abooodbah/leandoc/releases.atom) · [All Lean apps](https://abooodbah.github.io/)
 
@@ -527,7 +527,10 @@ lists them on 2026-12-07. The 0.6.1 release files are 1,194,992 bytes
 AppImage), and 1,044,921 bytes (macOS ZIP), as the GitHub release lists them
 on 2026-12-09. The 0.6.2 release files are 1,197,875 bytes (Windows ZIP),
 774,138 bytes (Linux `.deb`), 1,698,296 bytes (Linux AppImage), and
-1,047,474 bytes (macOS ZIP), as the GitHub release lists them on 2026-12-15. Unpacked sizes have not been measured again.
+1,047,474 bytes (macOS ZIP), as the GitHub release lists them on 2026-12-15.
+The 0.7.0 release files are 1,206,286 bytes (Windows ZIP), 780,892 bytes
+(Linux `.deb`), 1,706,488 bytes (Linux AppImage), and 1,056,461 bytes (macOS
+ZIP), as the GitHub release lists them on 2026-12-21. Unpacked sizes have not been measured again.
 
 Measured figures will be added after a run on a reference Windows machine; the method is in [tests/owner/README.md](tests/owner/README.md).
 
