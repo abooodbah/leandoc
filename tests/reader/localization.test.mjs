@@ -507,7 +507,7 @@ test("the web editor setting and its two messages come in every language", () =>
   for (const language of LANGUAGES) {
     const shownMessage = strings.hostText(language, message[1]);
     assert.notEqual(shownMessage, message[1], `${language} message is translated`);
-    assert.ok(hasHan(shownMessage) || hasKana(shownMessage), `${language} message is not English`);
+    assert.ok(translated(language, shownMessage), `${language} message is not English`);
     const shownLabel = Wording.editorActionLabel(label[1], language);
     assert.equal(shownLabel, tables[language]["editor.openGoogleDocs"], `${language} button label`);
     assert.notEqual(shownLabel, label[1]);
