@@ -3,6 +3,16 @@
 All notable LeanDoc changes are recorded here. The project follows semantic
 versioning.
 
+## [Unreleased]
+
+### Added
+
+- A **Web editor** setting: when no desktop editor is found, the editor button
+  opens Word for the web (the default) or Google Docs, as you choose. LeanDoc
+  only opens the page in your browser; you upload the file there. It does not
+  sign in to Google. The setting is in English, Simplified Chinese, and
+  Japanese.
+
 ## [0.6.2] - 2026-12-15
 
 ### Changed

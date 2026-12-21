@@ -122,7 +122,7 @@ void TestWindowsEditorOrder() {
     all.defaultIsSelf = true;
     choice = ChooseEditor(all, toUtf8);
     Check(choice.kind == EditorKind::Web && choice.label == "Open Word for the web" &&
-              choice.target == kWordForTheWebUrl,
+              choice.target == L"https://www.office.com/launch/word",
           "LeanDoc never offers itself; the last resort is Word for the web");
     Check(std::string(EditorKindName(EditorKind::Web)) == "web" &&
               std::string(EditorKindName(EditorKind::Default)) == "default" &&
@@ -155,8 +155,118 @@ void TestLinuxEditorOrder() {
 
     candidates.defaultIsSelf = true;
     choice = ChooseEditor(candidates);
-    Check(choice.kind == EditorKind::Web && choice.target == kWordForTheWebUrl,
+    Check(choice.kind == EditorKind::Web && choice.target == "https://www.office.com/launch/word",
           "Linux never offers LeanDoc itself and ends with Word for the web");
+}
+
+// The web editor: the web page the editor button opens when no desktop
+// editor is found. Word for the web is the default; Google Docs is the other.
+void TestWebEditorSetting() {
+    namespace rs = leandoc::settings;
+    using rs::WebEditor;
+    Check(std::string(rs::WebEditorName(WebEditor::Word)) == "word" &&
+              std::string(rs::WebEditorName(WebEditor::Google)) == "google",
+          "the web editor saves as word or google");
+    for (const WebEditor value : {WebEditor::Word, WebEditor::Google}) {
+        Check(rs::ParseWebEditor(rs::WebEditorName(value)) == value,
+              "a saved web editor reads back as it was saved");
+    }
+    Check(rs::ParseWebEditor("Google") == WebEditor::Google && rs::ParseWebEditor("GOOGLE") == WebEditor::Google,
+          "saved web editors read back, ignoring ASCII case");
+    Check(rs::ParseWebEditor("") == WebEditor::Word && rs::ParseWebEditor("bing") == WebEditor::Word &&
+              rs::ParseWebEditor("google ") == WebEditor::Word,
+          "a missing or unknown web editor reads as Word for the web");
+    Check(rs::IsWebEditorName("word") && rs::IsWebEditorName("google") && rs::IsWebEditorName("Google") &&
+              !rs::IsWebEditorName("") && !rs::IsWebEditorName("bing"),
+          "only word and google are web editors");
+    Check(std::string(rs::WebEditorUrl(WebEditor::Word)) == "https://www.office.com/launch/word",
+          "Word for the web keeps its address");
+    Check(std::string(rs::WebEditorUrl(WebEditor::Google)) == "https://docs.google.com/document/u/0/",
+          "Google Docs opens its document list");
+    Check(std::string(rs::WebEditorLabel(WebEditor::Word)) == "Open Word for the web" &&
+              std::string(rs::WebEditorLabel(WebEditor::Google)) == "Open Google Docs",
+          "each web editor has its button label");
+    Check(std::string(rs::WebEditorOpenedMessage(WebEditor::Word)) ==
+              "Word for the web opened in your browser. Upload the file there to read or edit it.",
+          "the Word for the web message is unchanged");
+    Check(std::string(rs::WebEditorOpenedMessage(WebEditor::Google)) ==
+              "Google Docs opened in your browser. Upload the file there to read or edit it.",
+          "the Google Docs message says to upload the file");
+}
+
+void TestWebEditorChoice() {
+    namespace rs = leandoc::settings;
+    using rs::WebEditor;
+    {
+        using namespace leandoc::windows_host;
+        const auto toUtf8 = [](const std::wstring& value) { return Narrow(value); };
+        EditorCandidates none;
+        auto choice = ChooseEditor(none, toUtf8);
+        Check(choice.kind == EditorKind::Web && choice.label == "Open Word for the web" &&
+                  choice.target == L"https://www.office.com/launch/word",
+              "Windows: with no web editor given the fallback is Word for the web");
+        choice = ChooseEditor(none, toUtf8, WebEditor::Word);
+        Check(choice.kind == EditorKind::Web && choice.label == "Open Word for the web",
+              "Windows: Word for the web chosen");
+        choice = ChooseEditor(none, toUtf8, WebEditor::Google);
+        Check(choice.kind == EditorKind::Web && choice.label == "Open Google Docs" &&
+                  choice.target == L"https://docs.google.com/document/u/0/",
+              "Windows: Google Docs chosen");
+        Check(std::string(EditorKindName(choice.kind)) == "web", "Windows: Google Docs is the web kind");
+
+        EditorCandidates self;
+        self.defaultApp = L"C:\\LeanDoc\\LeanDoc.exe";
+        self.defaultIsSelf = true;
+        choice = ChooseEditor(self, toUtf8, WebEditor::Google);
+        Check(choice.kind == EditorKind::Web && choice.label == "Open Google Docs",
+              "Windows: LeanDoc as the default app still reaches the web editor");
+
+        EditorCandidates installed;
+        installed.word = L"C:\\Office\\WINWORD.EXE";
+        installed.libreOffice = L"C:\\LibreOffice\\program\\soffice.exe";
+        installed.defaultApp = L"C:\\Apps\\Writer.exe";
+        installed.defaultAppName = L"Writer";
+        choice = ChooseEditor(installed, toUtf8, WebEditor::Google);
+        Check(choice.kind == EditorKind::Word && choice.label == "Open in Word",
+              "Windows: Word comes before the web editor");
+        installed.word.clear();
+        choice = ChooseEditor(installed, toUtf8, WebEditor::Google);
+        Check(choice.kind == EditorKind::LibreOffice, "Windows: LibreOffice comes before the web editor");
+        installed.libreOffice.clear();
+        choice = ChooseEditor(installed, toUtf8, WebEditor::Google);
+        Check(choice.kind == EditorKind::Default && choice.label == "Open in Writer",
+              "Windows: the default app comes before the web editor");
+    }
+    {
+        using namespace leandoc::linux_host;
+        EditorCandidates none;
+        auto choice = ChooseEditor(none);
+        Check(choice.kind == EditorKind::Web && choice.label == "Open Word for the web" &&
+                  choice.target == "https://www.office.com/launch/word",
+              "Linux: with no web editor given the fallback is Word for the web");
+        choice = ChooseEditor(none, WebEditor::Google);
+        Check(choice.kind == EditorKind::Web && choice.label == "Open Google Docs" &&
+                  choice.target == "https://docs.google.com/document/u/0/" && !choice.targetIsDesktopId,
+              "Linux: Google Docs chosen");
+
+        EditorCandidates self;
+        self.defaultApp = "io.github.abooodbah.leandoc.desktop";
+        self.defaultIsSelf = true;
+        choice = ChooseEditor(self, WebEditor::Google);
+        Check(choice.kind == EditorKind::Web && choice.label == "Open Google Docs",
+              "Linux: LeanDoc as the default app still reaches the web editor");
+
+        EditorCandidates installed;
+        installed.libreOffice = "/usr/bin/libreoffice";
+        installed.defaultApp = "org.example.Writer.desktop";
+        installed.defaultAppName = "Writer";
+        choice = ChooseEditor(installed, WebEditor::Google);
+        Check(choice.kind == EditorKind::LibreOffice, "Linux: LibreOffice comes before the web editor");
+        installed.libreOffice.clear();
+        choice = ChooseEditor(installed, WebEditor::Google);
+        Check(choice.kind == EditorKind::Default && choice.label == "Open in Writer",
+              "Linux: the default app comes before the web editor");
+    }
 }
 
 void TestQuoting() {
@@ -806,6 +916,8 @@ int main() {
     TestScriptCommands();
     TestWindowsEditorOrder();
     TestLinuxEditorOrder();
+    TestWebEditorSetting();
+    TestWebEditorChoice();
     TestQuoting();
     TestJson();
     if (failures != 0) {

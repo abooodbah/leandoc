@@ -88,6 +88,10 @@
         "settings.pageColor": "Page colour",
         "settings.paper": "White, like paper",
         "settings.themeColours": "The theme's colours",
+        "settings.webEditor": "Web editor",
+        "settings.webEditorWord": "Word for the web",
+        "settings.webEditorGoogle": "Google Docs",
+        "settings.webEditorNote": "Opened in your browser when no desktop editor is found. You upload the file there yourself.",
         "settings.fitWidth": "Fit width",
         "settings.reset": "Reset",
         "settings.shortcuts": "Keyboard shortcuts",
@@ -127,6 +131,7 @@
         "editor.openIn": "Open in {name}",
         "editor.openDefault": "Open with default app",
         "editor.openWeb": "Open Word for the web",
+        "editor.openGoogleDocs": "Open Google Docs",
         "editor.title": "{label} (Ctrl+Shift+E)",
         "group.reader": "Reader",
         "group.settings": "Settings panel",
@@ -259,6 +264,7 @@
         "host.webAndEmailOnly": "LeanDoc opens web and email links only.",
         "host.windowsNoLink": "Windows could not open that link.",
         "host.wordForTheWeb": "Word for the web opened in your browser. Upload the file there to read or edit it.",
+        "host.googleDocs": "Google Docs opened in your browser. Upload the file there to read or edit it.",
         "host.noEditor": "LeanDoc could not start the editor.",
         "host.linuxNoBrowser": "Linux could not open the browser.",
         "host.linuxNoLink": "Linux could not open that link.",
@@ -374,6 +380,10 @@
         "settings.pageColor": "页面颜色",
         "settings.paper": "白色，如同纸张",
         "settings.themeColours": "使用主题颜色",
+        "settings.webEditor": "网页编辑器",
+        "settings.webEditorWord": "Word for the web",
+        "settings.webEditorGoogle": "Google 文档",
+        "settings.webEditorNote": "未找到桌面编辑器时，会在浏览器中打开。文件需要您自己上传到那里。",
         "settings.fitWidth": "适应宽度",
         "settings.reset": "重置",
         "settings.shortcuts": "键盘快捷键",
@@ -413,6 +423,7 @@
         "editor.openIn": "在 {name} 中打开",
         "editor.openDefault": "用默认应用打开",
         "editor.openWeb": "打开 Word for the web",
+        "editor.openGoogleDocs": "打开 Google 文档",
         "editor.title": "{label} (Ctrl+Shift+E)",
         "group.reader": "阅读器",
         "group.settings": "设置面板",
@@ -545,6 +556,7 @@
         "host.webAndEmailOnly": "LeanDoc 只打开网页链接和电子邮件链接。",
         "host.windowsNoLink": "Windows 无法打开该链接。",
         "host.wordForTheWeb": "已在浏览器中打开 Word for the web。请将文件上传到那里进行阅读或编辑。",
+        "host.googleDocs": "已在浏览器中打开 Google 文档。请将文件上传到那里进行阅读或编辑。",
         "host.noEditor": "LeanDoc 无法启动编辑器。",
         "host.linuxNoBrowser": "Linux 无法打开浏览器。",
         "host.linuxNoLink": "Linux 无法打开该链接。",
@@ -660,6 +672,10 @@
         "settings.pageColor": "ページの色",
         "settings.paper": "白（紙のように）",
         "settings.themeColours": "テーマの色",
+        "settings.webEditor": "ウェブエディター",
+        "settings.webEditorWord": "Word for the web",
+        "settings.webEditorGoogle": "Google ドキュメント",
+        "settings.webEditorNote": "デスクトップのエディターが見つからないときに、ブラウザーで開きます。ファイルはご自身でアップロードしてください。",
         "settings.fitWidth": "幅に合わせる",
         "settings.reset": "リセット",
         "settings.shortcuts": "キーボード ショートカット",
@@ -699,6 +715,7 @@
         "editor.openIn": "{name} で開く",
         "editor.openDefault": "既定のアプリで開く",
         "editor.openWeb": "Word for the web を開く",
+        "editor.openGoogleDocs": "Google ドキュメントを開く",
         "editor.title": "{label} (Ctrl+Shift+E)",
         "group.reader": "リーダー",
         "group.settings": "設定パネル",
@@ -831,6 +848,7 @@
         "host.webAndEmailOnly": "LeanDoc が開くのはウェブとメールのリンクだけです。",
         "host.windowsNoLink": "Windows はそのリンクを開けませんでした。",
         "host.wordForTheWeb": "Word for the web をブラウザーで開きました。閲覧または編集するには、そこにファイルをアップロードしてください。",
+        "host.googleDocs": "Google ドキュメントをブラウザーで開きました。閲覧または編集するには、そこにファイルをアップロードしてください。",
         "host.noEditor": "LeanDoc はエディターを起動できませんでした。",
         "host.linuxNoBrowser": "Linux はブラウザーを開けませんでした。",
         "host.linuxNoLink": "Linux はそのリンクを開けませんでした。",
@@ -1181,6 +1199,9 @@
     }
     if (text === t("en", "editor.openWeb")) {
       return t(shown, "editor.openWeb");
+    }
+    if (text === t("en", "editor.openGoogleDocs")) {
+      return t(shown, "editor.openGoogleDocs");
     }
     var named = /^Open in (.+)$/.exec(text);
     return named ? t(shown, "editor.openIn", { name: named[1] }) : text;

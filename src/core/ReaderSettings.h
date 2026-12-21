@@ -1,6 +1,6 @@
 // The reader settings every host saves and sends to the reader page, with the
-// same names on Windows, Linux, and macOS: theme, page colour, and interface
-// language. Header only, so the host logic
+// same names on Windows, Linux, and macOS: theme, page colour, interface
+// language, and web editor. Header only, so the host logic
 // tests check exactly what the hosts compile.
 #pragma once
 
@@ -137,6 +137,49 @@ inline PageColor ParsePageColor(std::string_view name) {
 
 inline bool IsPageColorName(std::string_view name) {
     return EqualsIgnoringAsciiCase(name, "paper") || EqualsIgnoringAsciiCase(name, "theme");
+}
+
+// The web editor: the web page the editor button opens when no desktop editor
+// is found (Word, LibreOffice, and the default app for the file all come
+// first). Word for the web is the default, as before. LeanDoc only opens the
+// page in the browser; the reader uploads the file there. Saved as WebEditor
+// (LeanDocWebEditor on macOS).
+enum class WebEditor { Word, Google };
+
+inline const char* WebEditorName(WebEditor editor) {
+    return editor == WebEditor::Google ? "google" : "word";
+}
+
+// A saved or page-requested name, ignoring ASCII case. Anything else,
+// including a missing value from an earlier version, gives Word for the web.
+inline WebEditor ParseWebEditor(std::string_view name) {
+    return EqualsIgnoringAsciiCase(name, "google") ? WebEditor::Google : WebEditor::Word;
+}
+
+inline bool IsWebEditorName(std::string_view name) {
+    return EqualsIgnoringAsciiCase(name, "word") || EqualsIgnoringAsciiCase(name, "google");
+}
+
+// Google Docs opens its document list for a signed-in user and a page that
+// leads to it for anyone else.
+inline const char* WebEditorUrl(WebEditor editor) {
+    return editor == WebEditor::Google ? "https://docs.google.com/document/u/0/"
+                                       : "https://www.office.com/launch/word";
+}
+
+// The button label. The reader shows it in the interface language
+// (editor.openWeb and editor.openGoogleDocs in assets/fidelity.js).
+inline const char* WebEditorLabel(WebEditor editor) {
+    return editor == WebEditor::Google ? "Open Google Docs" : "Open Word for the web";
+}
+
+// The status message after the browser opened. The file cannot be handed
+// over, so the message says to upload it (host.wordForTheWeb and
+// host.googleDocs in assets/fidelity.js).
+inline const char* WebEditorOpenedMessage(WebEditor editor) {
+    return editor == WebEditor::Google
+               ? "Google Docs opened in your browser. Upload the file there to read or edit it."
+               : "Word for the web opened in your browser. Upload the file there to read or edit it.";
 }
 
 // The interface language: System follows the platform's language, or the

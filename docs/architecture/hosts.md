@@ -117,9 +117,9 @@ menu).
 
 | Host | Where | What |
 | --- | --- | --- |
-| Windows | `HKCU\Software\LeanDoc` | `Theme`, `View`, `PageColor`, `Recent` (up to 10); `UpdateCheck` (DWORD), `UpdateCheckLast` (QWORD), `UpdateDismissed` (none in a Store install); `FirstRunShown` (DWORD) |
-| Linux | `$XDG_CONFIG_HOME/leandoc/settings.ini`, groups `[Reader]`, `[Updates]` and `[FirstRun]` | `[Reader]`: `Theme`, `View`, `PageColor`, `Recent` (up to 10); `[Updates]`: `Check`, `LastCheck`, `Dismissed`; `[FirstRun]`: `Shown` |
-| macOS | `NSUserDefaults` | `LeanDocTheme`, `LeanDocView`, `LeanDocPageColor`, `LeanDocRecent` (up to 10); `LeanDocUpdateCheck`, `LeanDocUpdateCheckLast`, `LeanDocUpdateDismissed`; `LeanDocFirstRunShown` |
+| Windows | `HKCU\Software\LeanDoc` | `Theme`, `View`, `PageColor`, `WebEditor`, `Recent` (up to 10); `UpdateCheck` (DWORD), `UpdateCheckLast` (QWORD), `UpdateDismissed` (none in a Store install); `FirstRunShown` (DWORD) |
+| Linux | `$XDG_CONFIG_HOME/leandoc/settings.ini`, groups `[Reader]`, `[Updates]` and `[FirstRun]` | `[Reader]`: `Theme`, `View`, `PageColor`, `WebEditor`, `Recent` (up to 10); `[Updates]`: `Check`, `LastCheck`, `Dismissed`; `[FirstRun]`: `Shown` |
+| macOS | `NSUserDefaults` | `LeanDocTheme`, `LeanDocView`, `LeanDocPageColor`, `LeanDocWebEditor`, `LeanDocRecent` (up to 10); `LeanDocUpdateCheck`, `LeanDocUpdateCheckLast`, `LeanDocUpdateDismissed`; `LeanDocFirstRunShown` |
 
 `Theme` is `system`, `light`, `dark`, `dim`, or `dusk`; anything else reads
 as `system`. The names, the theme order, and each theme's window background
@@ -127,7 +127,12 @@ as `system`. The names, the theme order, and each theme's window background
 which all three hosts include. `PageColor` is `paper` (the default) or `theme`;
 anything else reads as `paper`. The `theme` message carries `theme`, `view`,
 and `pageColor`, and the reader posts `setPageColor` when the reader changes
-it. Zoom stays per session in the reader. The smoke
+it. `WebEditor` is `word` (the default) or `google`; anything else reads as
+`word`. The `host` message carries `webEditor`, the reader posts
+`setWebEditor`, and the host re-resolves the editor and sends `host` again so
+the button label follows. The setting changes only the web page of the last
+step in the editor order above. LeanDoc makes no request itself: the browser
+opens the page after the click. Zoom stays per session in the reader. The smoke
 test writes no settings.
 
 The update check is off unless its value is 1 or true. Each of the three
@@ -215,10 +220,11 @@ The editor is resolved once per launch and its label is sent in `host`:
 | 2 | LibreOffice: App Paths `soffice.exe` or Program Files | `libreoffice` or `soffice` on `PATH`, or `libreoffice-writer.desktop` | `org.libreoffice.script` |
 | 3 | | | `com.apple.iWork.Pages` |
 | 4 | The default `.docx` handler when it is not LeanDoc | The default GIO app for the file's own content type when it is not LeanDoc, looked up when the button is pressed; the label follows the active file | The default app for `.docx` when it is not LeanDoc |
-| 5 | Word for the web (`https://www.office.com/launch/word`) with a status message that the file must be uploaded there | same | same |
+| 5 | The web editor with a status message that the file must be uploaded there: Word for the web (`https://www.office.com/launch/word`, the default) or Google Docs (`https://docs.google.com/document/u/0/`), as chosen in Settings | same | same |
 
 Labels: "Open in Word", "Open in LibreOffice", "Open in Pages",
-"Open in <AppName>" or "Open with default app", "Open Word for the web".
+"Open in <AppName>" or "Open with default app", "Open Word for the web",
+"Open Google Docs".
 Editors start with an argument vector: `CreateProcessW` with a quoted
 command line and no shell on Windows, `g_subprocess_newv` or
 `g_app_info_launch` on Linux, `NSWorkspace openURLs:withApplicationAtURL:`

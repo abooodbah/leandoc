@@ -229,6 +229,7 @@ private:
     std::string systemLanguage_;
     std::vector<std::wstring> recent_;
     EditorChoice editor_;
+    settings::WebEditor webEditor_ = settings::WebEditor::Word;
 
     // Update check: where this copy came from (the Store has no check), the
     // saved choice (off unless the user turns it on), when the last check

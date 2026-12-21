@@ -141,7 +141,7 @@ std::wstring DefaultHandler(const wchar_t* extension) {
 
 }  // namespace
 
-EditorChoice ResolveEditor() {
+EditorChoice ResolveEditor(settings::WebEditor webEditor) {
     EditorCandidates candidates;
     candidates.word = FindWord();
     candidates.libreOffice = FindLibreOffice();
@@ -150,7 +150,8 @@ EditorChoice ResolveEditor() {
         candidates.defaultIsSelf = IsSelf(candidates.defaultApp);
         candidates.defaultAppName = AssocString(ASSOCSTR_FRIENDLYAPPNAME, L".docx");
     }
-    return ChooseEditor(candidates, [](const std::wstring& name) { return WideToUtf8(name); });
+    return ChooseEditor(
+        candidates, [](const std::wstring& name) { return WideToUtf8(name); }, webEditor);
 }
 
 LaunchResult LaunchEditor(const EditorChoice& choice, const std::wstring& path) {

@@ -388,8 +388,9 @@ this order:
 2. LibreOffice.
 3. Pages (macOS only).
 4. The system's default app for the document's file type, when that is not LeanDoc.
-5. Word for the web in your browser. It cannot receive the file, so LeanDoc
-   says the file must be uploaded there.
+5. Word for the web in your browser, or Google Docs if you chose it under
+   **Web editor** in Settings. Neither can receive the file, so LeanDoc says
+   the file must be uploaded there. LeanDoc does not sign in to either one.
 
 The editor starts with an argument list, never through a shell.
 
@@ -437,7 +438,7 @@ it. [docs/update-check.md](docs/update-check.md) gives the details. The
 Microsoft Store edition has no update check: the Store updates it.
 
 LeanDoc has no telemetry and no account. Outside the documents you open, it
-writes only its settings: theme, view, page colour, up to 10 recent files,
+writes only its settings: theme, view, page colour, web editor, up to 10 recent files,
 and the update check's choice, the time of its last check, and a version you
 dismissed, in `HKCU\Software\LeanDoc` on Windows,
 `$XDG_CONFIG_HOME/leandoc/settings.ini` on Linux, and the app's defaults on
@@ -618,7 +619,7 @@ turn it on in Settings. It has no telemetry and no account, and it never
 fetches anything a document points to: remote templates, linked images, and
 include fields are removed or keep only their saved result. A link you click
 opens in your browser or mail app, and
-**Open Word for the web** opens a web page in your browser; those requests
+**Open Word for the web** (or **Open Google Docs**) opens a web page in your browser; those requests
 are made by those apps after your click.
 
 The page is drawn by a web runtime that is not part of LeanDoc: on Windows,

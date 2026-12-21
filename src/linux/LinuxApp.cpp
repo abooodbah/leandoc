@@ -665,7 +665,7 @@ const char* LinuxApp::Text(const interface_text::NativeText& text) const {
 }
 
 void LinuxApp::ResolveEditor() {
-    editor_ = ChooseEditor(DiscoverEditors());
+    editor_ = ChooseEditor(DiscoverEditors(), webEditor_);
 }
 
 void LinuxApp::Present() {
@@ -972,13 +972,11 @@ void LinuxApp::LaunchEditor(const std::filesystem::path& path) {
         }
     }
     if (kind == EditorKind::Web) {
-        launched = g_app_info_launch_default_for_uri(editor_.target.c_str(), nullptr, &error);
+        launched = g_app_info_launch_default_for_uri(
+            settings::WebEditorUrl(webEditor_), nullptr, &error);
         g_clear_error(&error);
         if (launched) {
-            SendStatus(
-                "Word for the web opened in your browser. Upload the file there to "
-                "read or edit it.",
-                "info");
+            SendStatus(settings::WebEditorOpenedMessage(webEditor_), "info");
         } else {
             SendStatus("Linux could not open the browser.", "error");
         }
@@ -1092,6 +1090,16 @@ void LinuxApp::HandleMessage(JSCValue* message) {
             SaveSettings();
             ApplyWindowTheme();
             SendTheme();
+        }
+    } else if (*type == "setWebEditor") {
+        // Only the web page changes; LibreOffice and the default app still
+        // come first. The reader gets the new label back.
+        const auto webEditor = StringProperty(message, "webEditor");
+        if (webEditor && settings::IsWebEditorName(*webEditor)) {
+            webEditor_ = settings::ParseWebEditor(*webEditor);
+            ResolveEditor();
+            SaveSettings();
+            SendHost();
         }
     } else if (*type == "setPageColor") {
         const auto pageColor = StringProperty(message, "pageColor");
@@ -1253,7 +1261,7 @@ void LinuxApp::SendHost() {
             g_object_unref(app);
         } else {
             kind = EditorKind::Web;
-            label = "Open Word for the web";
+            label = settings::WebEditorLabel(webEditor_);
         }
     }
     std::string json = "{\"type\":\"host\",\"platform\":\"linux\",\"version\":\"";
@@ -1262,7 +1270,9 @@ void LinuxApp::SendHost() {
     json += EditorKindName(kind);
     json += "\",\"label\":\"";
     AppendJson(json, label);
-    json += "\"},\"tabs\":true,\"language\":\"";
+    json += "\"},\"webEditor\":\"";
+    json += settings::WebEditorName(webEditor_);
+    json += "\",\"tabs\":true,\"language\":\"";
     json += settings::LanguageName(language_);
     json += "\",\"systemLanguage\":\"";
     AppendJson(json, systemLanguage_);
@@ -1572,6 +1582,10 @@ void LinuxApp::LoadSavedSettings() {
         language_ = settings::ParseLanguage(language);
         g_free(language);
     }
+    if (char* webEditor = g_key_file_get_string(settings, "Reader", "WebEditor", nullptr)) {
+        webEditor_ = settings::ParseWebEditor(webEditor);
+        g_free(webEditor);
+    }
     if (updateRules_.values == update::UpdateValues::UserSettings) {
         ReadUpdateValues(settings, &updateEnabled_, &updateLastCheck_, &updateDismissed_);
         firstRunDecided_ = g_key_file_get_boolean(settings, "FirstRun", "Shown", nullptr) == TRUE;
@@ -1615,6 +1629,7 @@ void LinuxApp::SaveSettings() const {
     g_key_file_set_string(settings, "Reader", "View", view_.c_str());
     g_key_file_set_string(settings, "Reader", "PageColor", settings::PageColorName(pageColor_));
     g_key_file_set_string(settings, "Reader", "Language", settings::LanguageName(language_));
+    g_key_file_set_string(settings, "Reader", "WebEditor", settings::WebEditorName(webEditor_));
     std::vector<std::string> uris;
     for (const auto& path : recent_) {
         if (char* uri = g_filename_to_uri(path.c_str(), nullptr, nullptr)) {

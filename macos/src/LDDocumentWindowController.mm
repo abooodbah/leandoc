@@ -444,6 +444,7 @@ static BOOL LDIsAllowedMenuItem(NSMenuItem *item) {
         @"platform" : @"macos",
         @"version" : @LEANDOC_VERSION_STRING,
         @"editor" : @{@"kind" : editor.kind, @"label" : editor.label},
+        @"webEditor" : LDEditor.webEditorName,
         @"tabs" : @NO,
         @"language" : @(leandoc::settings::LanguageName(LDLanguageSetting())),
         @"systemLanguage" : LDSystemLanguage(),
@@ -585,6 +586,19 @@ static BOOL LDIsAllowedMenuItem(NSMenuItem *item) {
                 id controller = window.windowController;
                 if ([controller isKindOfClass:LDDocumentWindowController.class]) {
                     [controller sendTheme];
+                }
+            }
+        }
+    } else if ([type isEqualToString:@"setWebEditor"]) {
+        NSString *webEditor = StringValue(body, @"webEditor");
+        if (webEditor != nil && webEditor.UTF8String != nullptr &&
+            leandoc::settings::IsWebEditorName(webEditor.UTF8String)) {
+            [LDEditor setWebEditorName:webEditor];
+            // Every window offers the same web editor.
+            for (NSWindow *window in NSApp.windows) {
+                id controller = window.windowController;
+                if ([controller isKindOfClass:LDDocumentWindowController.class]) {
+                    [controller sendHost];
                 }
             }
         }

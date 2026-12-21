@@ -264,7 +264,7 @@ int LeanDocApp::Run(HINSTANCE instance, int showCommand) {
         CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
     const bool shouldUninitialize = SUCCEEDED(comResult);
     SetCurrentProcessExplicitAppUserModelID(L"LeanDoc.Reader");
-    editor_ = ResolveEditor();
+    editor_ = ResolveEditor(webEditor_);
 
     if (!CreateMainWindow(showCommand)) {
         if (shouldUninitialize) {
@@ -1206,7 +1206,9 @@ void LeanDocApp::SendHost() {
     json += EditorKindName(editor_.kind);
     json += "\",\"label\":\"";
     core::AppendJsonString(json, editor_.label);
-    json += "\"},\"tabs\":true,\"language\":\"";
+    json += "\"},\"webEditor\":\"";
+    json += settings::WebEditorName(webEditor_);
+    json += "\",\"tabs\":true,\"language\":\"";
     json += settings::LanguageName(language_);
     json += "\",\"systemLanguage\":\"";
     core::AppendJsonString(json, systemLanguage_);
@@ -1369,6 +1371,16 @@ void LeanDocApp::HandleWebMessage(ICoreWebView2WebMessageReceivedEventArgs* argu
             language_ = settings::ParseLanguage(*language);
             SaveSettings();
         }
+    } else if (*type == "setWebEditor") {
+        // Only the web page changes; Word, LibreOffice, and the default app
+        // still come first. The reader gets the new label back.
+        const auto webEditor = host_json::GetString(*message, "webEditor");
+        if (webEditor && settings::IsWebEditorName(*webEditor)) {
+            webEditor_ = settings::ParseWebEditor(*webEditor);
+            editor_ = ResolveEditor(webEditor_);
+            SaveSettings();
+            SendHost();
+        }
     } else if (*type == "setView") {
         const auto view = host_json::GetString(*message, "view");
         if (view && (*view == "page" || *view == "reading")) {
@@ -1495,10 +1507,7 @@ void LeanDocApp::OpenInEditor(unsigned tabId) {
         case LaunchResult::Started:
             break;
         case LaunchResult::OpenedWeb:
-            SendStatus(
-                "Word for the web opened in your browser. Upload the file there to read or "
-                "edit it.",
-                "info");
+            SendStatus(settings::WebEditorOpenedMessage(webEditor_), "info");
             break;
         default:
             SendStatus("LeanDoc could not start the editor.", "error");
@@ -1878,6 +1887,11 @@ void LeanDocApp::LoadSettings() {
                      &bytes) == ERROR_SUCCESS) {
         language_ = settings::ParseLanguage(WideToUtf8(value));
     }
+    bytes = sizeof(value);
+    if (RegGetValueW(HKEY_CURRENT_USER, kSettingsKey, L"WebEditor", RRF_RT_REG_SZ, nullptr, value,
+                     &bytes) == ERROR_SUCCESS) {
+        webEditor_ = settings::ParseWebEditor(WideToUtf8(value));
+    }
     if (updateRules_.values == update::UpdateValues::UserSettings) {
         ReadUpdateValues(kSettingsKey);
     } else if (updateRules_.values == update::UpdateValues::TestStore) {
@@ -1935,6 +1949,9 @@ void LeanDocApp::SaveSettings() const {
     const std::wstring language = Utf8ToWide(settings::LanguageName(language_));
     RegSetValueExW(key, L"Language", 0, REG_SZ, reinterpret_cast<const BYTE*>(language.c_str()),
                    static_cast<DWORD>((language.size() + 1) * sizeof(wchar_t)));
+    const std::wstring webEditor = Utf8ToWide(settings::WebEditorName(webEditor_));
+    RegSetValueExW(key, L"WebEditor", 0, REG_SZ, reinterpret_cast<const BYTE*>(webEditor.c_str()),
+                   static_cast<DWORD>((webEditor.size() + 1) * sizeof(wchar_t)));
     std::wstring multi;
     for (const std::wstring& path : recent_) {
         multi += path;

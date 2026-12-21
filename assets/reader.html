@@ -212,6 +212,13 @@
         <label class="settings-choice"><input type="radio" name="settings-page" value="theme" /><span data-i18n="settings.themeColours">The theme's colours</span></label>
       </fieldset>
 
+      <fieldset id="settingsWebEditor" class="settings-group" hidden>
+        <legend data-i18n="settings.webEditor">Web editor</legend>
+        <label class="settings-choice"><input type="radio" name="settings-web-editor" value="word" aria-describedby="settingsWebEditorNote" /><span data-i18n="settings.webEditorWord">Word for the web</span></label>
+        <label class="settings-choice"><input type="radio" name="settings-web-editor" value="google" aria-describedby="settingsWebEditorNote" /><span data-i18n="settings.webEditorGoogle">Google Docs</span></label>
+        <p id="settingsWebEditorNote" class="settings-note" data-i18n="settings.webEditorNote">Opened in your browser when no desktop editor is found. You upload the file there yourself.</p>
+      </fieldset>
+
       <div class="settings-group settings-zoom" role="group" aria-labelledby="settingsZoomLabel">
         <span id="settingsZoomLabel" class="settings-label" data-i18n="zoom.label">Zoom</span>
         <button id="settingsZoomOut" class="panel-button" type="button" aria-label="Zoom out" data-i18n-aria-label="zoom.out">

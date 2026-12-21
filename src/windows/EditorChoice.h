@@ -4,6 +4,8 @@
 // quoting used to launch the editor. Both are free of Windows headers so
 // tests/hosts/HostLogicTests.cpp checks them on every operating system.
 
+#include "core/ReaderSettings.h"
+
 #include <string>
 #include <string_view>
 #include <vector>
@@ -11,8 +13,6 @@
 namespace leandoc::windows_host {
 
 enum class EditorKind { Word, LibreOffice, Default, Web };
-
-constexpr wchar_t kWordForTheWebUrl[] = L"https://www.office.com/launch/word";
 
 struct EditorCandidates {
     std::wstring word;         // full path of WINWORD.EXE, empty when absent
@@ -25,7 +25,7 @@ struct EditorCandidates {
 struct EditorChoice {
     EditorKind kind = EditorKind::Web;
     std::string label;    // UTF-8, shown on the reader's button
-    std::wstring target;  // executable path, or the Word for the web URL
+    std::wstring target;  // executable path, or the web editor's URL
 };
 
 inline const char* EditorKindName(EditorKind kind) {
@@ -42,9 +42,11 @@ inline const char* EditorKindName(EditorKind kind) {
 }
 
 // Word, then LibreOffice, then the default handler when it is not LeanDoc,
-// then Word for the web. `utf8Name` converts the friendly name for the label.
+// then the web editor (Word for the web unless the reader chose Google Docs).
+// `utf8Name` converts the friendly name for the label.
 template <typename ToUtf8>
-EditorChoice ChooseEditor(const EditorCandidates& candidates, ToUtf8 utf8Name) {
+EditorChoice ChooseEditor(const EditorCandidates& candidates, ToUtf8 utf8Name,
+                          settings::WebEditor webEditor = settings::WebEditor::Word) {
     EditorChoice choice;
     if (!candidates.word.empty()) {
         choice.kind = EditorKind::Word;
@@ -61,8 +63,9 @@ EditorChoice ChooseEditor(const EditorCandidates& candidates, ToUtf8 utf8Name) {
         choice.target = candidates.defaultApp;
     } else {
         choice.kind = EditorKind::Web;
-        choice.label = "Open Word for the web";
-        choice.target = kWordForTheWebUrl;
+        choice.label = settings::WebEditorLabel(webEditor);
+        const std::string url = settings::WebEditorUrl(webEditor);  // ASCII
+        choice.target.assign(url.begin(), url.end());
     }
     return choice;
 }
