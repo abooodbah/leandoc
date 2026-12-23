@@ -73,6 +73,21 @@ void operator delete[](void* pointer, std::size_t) noexcept {
     operator delete(pointer);
 }
 
+// Where the C library lets a program define its own strcmp, the core's calls
+// are counted (TestNameComparisons). A sanitizer has its own.
+#if defined(__GLIBC__) && !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+#define LEANDOC_COUNT_STRCMP 1
+static std::size_t strcmpCalls = 0;
+extern "C" int strcmp(const char* left, const char* right) noexcept {
+    ++strcmpCalls;
+    while (*left != '\0' && *left == *right) {
+        ++left;
+        ++right;
+    }
+    return static_cast<unsigned char>(*left) - static_cast<unsigned char>(*right);
+}
+#endif
+
 namespace {
 
 namespace core = leandoc::core;
@@ -1230,6 +1245,30 @@ void TestLargeCrc() {
 #endif
 }
 
+// Every element's name is checked against lists of up to 60 names. Nearly all
+// of them differ in the first letter, so they must not cost a call each.
+void TestNameComparisons(const fs::path& fixtures) {
+#if defined(LEANDOC_COUNT_STRCMP)
+    const std::string bytes = ReadFile(fixtures / "features" / "long-300-pages.docx");
+    const std::string xml = Unzip(bytes)["word/document.xml"];
+    std::size_t elements = 0;
+    for (std::size_t at = 0; at + 1 < xml.size(); ++at) {
+        elements += xml[at] == '<' && xml[at + 1] != '/' ? 1 : 0;
+    }
+    const std::size_t before = strcmpCalls;
+    const core::OpenResult result = core::OpenDocumentBytes(bytes);
+    const std::size_t calls = strcmpCalls - before;
+    Expect(result.ok, "the 300-page document opens for the name count");
+    const std::size_t perElement = calls / std::max<std::size_t>(elements, 1);
+    std::cout << "name comparisons: " << perElement << " calls for each of " << elements
+              << " elements\n";
+    Expect(perElement < 100,
+           "an element's name costs few comparisons (" + std::to_string(perElement) + ")");
+#else
+    (void)fixtures;
+#endif
+}
+
 void TestPerformance(const fs::path& fixtures) {
     const fs::path path = fixtures / "features" / "long-300-pages.docx";
     double best = 1e9;
@@ -2037,6 +2076,7 @@ int main(int argc, char** argv) {
     TestOpenDocument(fixtures);
     TestPackagePeak();
     TestLargeCrc();
+    TestNameComparisons(fixtures);
     TestPerformance(fixtures);
     std::cout << checks - failures << " of " << checks << " checks passed\n";
     return failures == 0 ? 0 : 1;
