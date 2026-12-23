@@ -63,6 +63,46 @@ std::size_t ReadFromMemory(void* opaque, mz_uint64 offset, void* buffer, std::si
     return available;
 }
 
+// The same CRC-32 (polynomial 0xEDB88320), eight bytes at a time. A picture
+// of some megabytes is most of a document's bytes, and its CRC was most of
+// the time spent on opening it. The tables live on the stack for one call:
+// kept in the program they would add 8 KB to every download, and kept in
+// memory 8 KB to every window.
+constexpr std::size_t kSlicedCrcBytes = 16 * 1024;
+
+std::uint32_t SlicedCrc32(std::string_view data) {
+    std::uint32_t table[8][256];
+    for (std::uint32_t byte = 0; byte < 256; ++byte) {
+        std::uint32_t value = byte;
+        for (int bit = 0; bit < 8; ++bit) {
+            value = (value >> 1) ^ ((value & 1u) != 0 ? 0xEDB88320u : 0u);
+        }
+        table[0][byte] = value;
+    }
+    for (std::uint32_t byte = 0; byte < 256; ++byte) {
+        for (int slice = 1; slice < 8; ++slice) {
+            const std::uint32_t before = table[slice - 1][byte];
+            table[slice][byte] = (before >> 8) ^ table[0][before & 0xFF];
+        }
+    }
+
+    const auto* bytes = reinterpret_cast<const unsigned char*>(data.data());
+    std::size_t left = data.size();
+    std::uint32_t crc = 0xFFFFFFFFu;
+    for (; left >= 8; left -= 8, bytes += 8) {
+        const std::uint32_t low = crc ^ ReadLe32(bytes);
+        const std::uint32_t high = ReadLe32(bytes + 4);
+        crc = table[7][low & 0xFF] ^ table[6][(low >> 8) & 0xFF] ^
+              table[5][(low >> 16) & 0xFF] ^ table[4][low >> 24] ^
+              table[3][high & 0xFF] ^ table[2][(high >> 8) & 0xFF] ^
+              table[1][(high >> 16) & 0xFF] ^ table[0][high >> 24];
+    }
+    for (; left > 0; --left, ++bytes) {
+        crc = (crc >> 8) ^ table[0][(crc ^ *bytes) & 0xFF];
+    }
+    return ~crc;
+}
+
 }  // namespace
 
 std::string LowercaseAscii(std::string_view value) {
@@ -337,9 +377,13 @@ bool ZipReader::View(
 }
 
 std::uint32_t Crc32(std::string_view data) {
-    // mz_crc32 takes a size_t, so large inputs need no chunking.
-    return static_cast<std::uint32_t>(mz_crc32(
-        MZ_CRC32_INIT, reinterpret_cast<const mz_uint8*>(data.data()), data.size()));
+    // mz_crc32 reads one byte at a time. That is enough for a small part;
+    // the tables below cost more than they save there.
+    if (data.size() < kSlicedCrcBytes) {
+        return static_cast<std::uint32_t>(mz_crc32(
+            MZ_CRC32_INIT, reinterpret_cast<const mz_uint8*>(data.data()), data.size()));
+    }
+    return SlicedCrc32(data);
 }
 
 std::size_t StoredZipWriter::EntryBytes(std::string_view name, std::size_t dataSize) {
