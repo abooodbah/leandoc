@@ -5,6 +5,19 @@ versioning.
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-23
+
+### Changed
+
+- Documents with many pictures are read faster, with less memory: LeanDoc no
+  longer copies the pictures while it checks the file (#97), and it checks
+  large parts eight bytes at a time (#98).
+- Very long documents open faster: element names are compared by their first
+  letter first (#99), and pages are added for up to 40 ms before each frame
+  (#102).
+- Linux: the first document is read while the window starts (#101), and the
+  program no longer carries code that nothing calls (#100).
+
 ## [0.7.0] - 2026-12-21
 
 ### Added

@@ -39,6 +39,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.7.1" date="2026-12-23">
+      <description>
+        <p>Documents with many pictures and very long documents open faster.</p>
+      </description>
+    </release>
     <release version="0.7.0" date="2026-12-21">
       <description>
         <p>A Web editor setting chooses whether the editor button opens Word for the web or Google Docs when no desktop editor is found, and LeanDoc now has a Russian interface.</p>

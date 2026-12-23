@@ -109,6 +109,12 @@ Decisions taken here (the owner can change them):
   `$XDG_CONFIG_HOME/leandoc/settings.ini` group `[Reader]`, macOS
   `NSUserDefaults` (`LeanDocTheme`, `LeanDocPageColor`).
 
+## LeanDoc 0.7.1
+
+- The 0.7.1 version bump: six performance changes (#97 to #102), no new
+  features and no change to how documents look. Timed on Linux only; Windows
+  and macOS still have to be measured.
+
 ## LeanDoc 0.7.0
 
 - The 0.7.0 version bump: the Web editor setting, Word for the web or Google
