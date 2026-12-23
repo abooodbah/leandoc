@@ -5,7 +5,7 @@
 [execution plan](EXECUTION_PLAN.md)) and published from `main`; the Linux
 session, GitHub Actions runners for Windows, macOS, and Linux, and the reader
 in headless Chromium<br>
-**Current public release:** LeanDoc 0.7.0
+**Current public release:** LeanDoc 0.7.1
 
 This page records the result of every ID in the [test plan](TEST_PLAN.md),
 with the evidence rules of [ACCEPTANCE.md](ACCEPTANCE.md). The defects found
@@ -13,6 +13,29 @@ and how each was fixed are in the [test report](TEST_REPORT.md). Every
 figure below is a test-gate figure from a cloud session or a CI runner. None
 of them is a product claim: published figures come only from the owner's
 laptop run of `tests/owner/`.
+
+## v0.7.1 publication
+
+LeanDoc 0.7.1, a patch release, is published on
+[GitHub Releases](https://github.com/abooodbah/leandoc/releases/tag/v0.7.1).
+It carries six performance changes, #97 to #102, timed on Linux only. The tag
+`v0.7.1` is on `36ba56c2f284540b2d9d2d60fa184f4d74cc7fe6`, the merge commit of #103.
+Tag build [run 51466067541](https://github.com/abooodbah/leandoc/actions/runs/51466067541)
+published the release.
+`gh attestation verify <file> --repo abooodbah/leandoc` succeeded for all
+four files below.
+
+| Asset | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `LeanDoc-v0.7.1-windows-x64.zip` | 1,208,656 | `a8c236896aa30df891f9f0e5c360763b577ac4d63871937f6c52d60789cf6b85` |
+| `LeanDoc-v0.7.1-linux-x86_64.deb` | 732,412 | `2fec4477b970e947626827fe9e422dd3d64b7a7acaac76c3a3d182f33593d43c` |
+| `LeanDoc-v0.7.1-linux-x86_64.AppImage` | 1,657,336 | `a3756ec8ed54fb3b6b859008311ea4360773db8f0d0da98056539bd1f8b74ad1` |
+| `LeanDoc-v0.7.1-macos-universal-preview.zip` | 1,061,253 | `e50dbb70d834a7484717670802a7422a8544252fe1177aa52979b5528c7f319e` |
+
+| Check | Result |
+| --- | --- |
+| Pull requests in 0.7.1 | #97 to #102 (performance), #103 (version bump) |
+| Distribution | Scoop and Homebrew moved to 0.7.1, Chocolatey 0.7.1 was pushed (in moderation) and a winget pull request was opened on 2026-12-23. The Store submission follows. |
 
 ## v0.7.0 publication
 
