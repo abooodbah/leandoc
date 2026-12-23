@@ -259,6 +259,22 @@ const ZipEntry* ZipReader::Find(std::string_view name) const {
 }
 
 bool ZipReader::Read(const ZipEntry& entry, std::string& output, Failure& failure) {
+    std::string_view view;
+    if (!View(entry, view, output, failure)) {
+        return false;
+    }
+    if (view.data() != output.data()) {
+        output.assign(view.data(), view.size());
+    }
+    return true;
+}
+
+bool ZipReader::View(
+    const ZipEntry& entry,
+    std::string_view& view,
+    std::string& output,
+    Failure& failure) {
+    view = {};
     output.clear();
     if (entry.encrypted) {
         failure.Set("encrypted-entry", "This document contains an encrypted part.");
@@ -320,12 +336,11 @@ bool ZipReader::Read(const ZipEntry& entry, std::string& output, Failure& failur
     }
     const unsigned char* data = base + dataOffset;
 
-    output.resize(static_cast<std::size_t>(declared));
     if (entry.method == 0) {
-        if (declared != 0) {
-            std::memcpy(output.data(), data, static_cast<std::size_t>(declared));
-        }
+        view = std::string_view(
+            reinterpret_cast<const char*>(data), static_cast<std::size_t>(declared));
     } else {
+        output.resize(static_cast<std::size_t>(declared));
         // The output buffer is exactly the declared size. A stream that tries
         // to produce more stops with HAS_MORE_OUTPUT and fails.
         auto inflator = std::make_unique<tinfl_decompressor>();
@@ -346,8 +361,10 @@ bool ZipReader::Read(const ZipEntry& entry, std::string& output, Failure& failur
             FailCorruptZip(failure);
             return false;
         }
+        view = output;
     }
-    if (Crc32(output) != entry.crc32) {
+    if (Crc32(view) != entry.crc32) {
+        view = {};
         output.clear();
         FailCorruptZip(failure);
         return false;
@@ -369,10 +386,19 @@ std::uint32_t Crc32(std::string_view data) {
     return SlicedCrc32(data);
 }
 
+std::size_t StoredZipWriter::EntryBytes(std::string_view name, std::size_t dataSize) {
+    constexpr std::size_t kCentralHeaderSize = 46;
+    return kLocalHeaderSize + kCentralHeaderSize + 2 * name.size() + dataSize;
+}
+
 void StoredZipWriter::Add(std::string_view name, std::string_view data) {
+    Add(name, data, Crc32(data));
+}
+
+void StoredZipWriter::Add(std::string_view name, std::string_view data, std::uint32_t crc32) {
     Central central;
     central.name = std::string(name);
-    central.crc32 = Crc32(data);
+    central.crc32 = crc32;
     central.size = static_cast<std::uint32_t>(data.size());
     central.offset = static_cast<std::uint32_t>(output_.size());
 
