@@ -16,6 +16,7 @@
 #include <map>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "TestZip.h"
@@ -1069,6 +1070,52 @@ void TestClassification(const fs::path& fixtures) {
            "IsPathWithin sibling");
 }
 
+// The CRC of a large part is read eight bytes at a time. It must equal
+// miniz's for every length around a group of eight and at every alignment,
+// and it must be clearly faster than reading one byte at a time.
+void TestLargeCrc() {
+    std::string data(4 * 1024 * 1024 + 16, '\0');
+    std::uint32_t seed = 2463534242u;
+    for (char& byte : data) {
+        seed = seed * 1103515245u + 12345u;
+        byte = static_cast<char>(seed >> 24);
+    }
+    const auto bytewise = [](std::string_view part) {
+        return static_cast<std::uint32_t>(mz_crc32(
+            MZ_CRC32_INIT, reinterpret_cast<const mz_uint8*>(part.data()), part.size()));
+    };
+    const std::string_view all(data);
+    for (const std::size_t base : {std::size_t{0}, std::size_t{16 * 1024 - 8}, std::size_t{64 * 1024}}) {
+        for (std::size_t extra = 0; extra <= 16; ++extra) {
+            for (std::size_t offset = 0; offset < 8; ++offset) {
+                const std::string_view part = all.substr(offset, base + extra);
+                Expect(core::detail::Crc32(part) == bytewise(part),
+                       "the CRC of " + std::to_string(part.size()) + " bytes at offset " +
+                           std::to_string(offset));
+            }
+        }
+    }
+    const auto best = [&all](const auto& crc) {
+        double fastest = 1e9;
+        std::uint32_t value = 0;
+        for (int attempt = 0; attempt < 7; ++attempt) {
+            const auto start = std::chrono::steady_clock::now();
+            value ^= crc(all) + static_cast<std::uint32_t>(attempt);
+            fastest = std::min(fastest, std::chrono::duration<double, std::milli>(
+                                            std::chrono::steady_clock::now() - start)
+                                            .count());
+        }
+        Expect(value != 0, "the CRC is used");
+        return fastest;
+    };
+    const double large = best([](std::string_view part) { return core::detail::Crc32(part); });
+    const double slow = best(bytewise);
+    std::cout << "CRC of 4 MiB: " << large << " ms, one byte at a time " << slow << " ms\n";
+#if defined(NDEBUG) && !defined(__SANITIZE_ADDRESS__)
+    Expect(large * 1.5 < slow, "the CRC of a large part is not read one byte at a time");
+#endif
+}
+
 void TestPerformance(const fs::path& fixtures) {
     const fs::path path = fixtures / "features" / "long-300-pages.docx";
     double best = 1e9;
@@ -1874,6 +1921,7 @@ int main(int argc, char** argv) {
     TestChartFrames();
     TestClassification(fixtures);
     TestOpenDocument(fixtures);
+    TestLargeCrc();
     TestPerformance(fixtures);
     std::cout << checks - failures << " of " << checks << " checks passed\n";
     return failures == 0 ? 0 : 1;
