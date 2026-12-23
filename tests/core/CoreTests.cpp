@@ -9,11 +9,14 @@
 #include <algorithm>
 #include <cctype>
 #include <chrono>
+#include <cstddef>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <map>
+#include <new>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -21,6 +24,53 @@
 #include "TestZip.h"
 #include "miniz.h"
 #include "pugixml.hpp"
+
+// Every operator new in this process is counted, so a test can read the peak
+// of live heap bytes over one call (TestPackagePeak). The size sits in a
+// header before each block.
+namespace {
+constexpr std::size_t kHeapHeader = alignof(std::max_align_t);
+std::size_t heapLive = 0;
+std::size_t heapPeak = 0;
+}  // namespace
+
+void* operator new(std::size_t size) {
+    void* block = std::malloc(size + kHeapHeader);
+    if (block == nullptr) {
+        throw std::bad_alloc();
+    }
+    *static_cast<std::size_t*>(block) = size;
+    heapLive += size;
+    if (heapLive > heapPeak) {
+        heapPeak = heapLive;
+    }
+    return static_cast<char*>(block) + kHeapHeader;
+}
+
+void* operator new[](std::size_t size) {
+    return operator new(size);
+}
+
+void operator delete(void* pointer) noexcept {
+    if (pointer == nullptr) {
+        return;
+    }
+    char* block = static_cast<char*>(pointer) - kHeapHeader;
+    heapLive -= *reinterpret_cast<std::size_t*>(block);
+    std::free(block);
+}
+
+void operator delete[](void* pointer) noexcept {
+    operator delete(pointer);
+}
+
+void operator delete(void* pointer, std::size_t) noexcept {
+    operator delete(pointer);
+}
+
+void operator delete[](void* pointer, std::size_t) noexcept {
+    operator delete(pointer);
+}
 
 namespace {
 
@@ -1069,6 +1119,64 @@ void TestClassification(const fs::path& fixtures) {
            "IsPathWithin sibling");
 }
 
+// Pictures are most of an image-heavy document. The sanitized package holds
+// one copy of them; building it must not hold more than that on top of the
+// input: no second copy of each picture and no package buffer that grows by
+// doubling.
+void TestPackagePeak() {
+    constexpr int kPictures = 8;
+    constexpr std::size_t kPictureBytes = 1024 * 1024;
+    std::string body;
+    std::string relationships;
+    std::vector<std::string> pictures;
+    std::uint32_t seed = 12345;
+    for (int index = 0; index < kPictures; ++index) {
+        std::string picture(kPictureBytes, '\0');
+        for (char& byte : picture) {
+            seed = seed * 1103515245u + 12345u;
+            byte = static_cast<char>(seed >> 24);
+        }
+        pictures.push_back(std::move(picture));
+        const std::string id = "rIdP" + std::to_string(index);
+        relationships += "<Relationship Id=\"" + id +
+                         "\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/"
+                         "relationships/image\" Target=\"media/p" + std::to_string(index) +
+                         ".png\"/>";
+        body += "<w:p><w:r><w:drawing><wp:inline><wp:extent cx=\"914400\" cy=\"914400\"/>"
+                "<wp:docPr id=\"" + std::to_string(index + 1) + "\" name=\"P\"/><a:graphic>"
+                "<a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/picture\">"
+                "<pic:pic><pic:nvPicPr><pic:cNvPr id=\"0\" name=\"P\"/><pic:cNvPicPr/></pic:nvPicPr>"
+                "<pic:blipFill><a:blip r:embed=\"" + id + "\"/></pic:blipFill><pic:spPr/></pic:pic>"
+                "</a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>";
+    }
+    auto entries = MinimalDocx(body, relationships);
+    for (int index = 0; index < kPictures; ++index) {
+        // One deflated picture, so both ways of reading a part are covered.
+        entries.push_back({"word/media/p" + std::to_string(index) + ".png", pictures[index],
+                           index == kPictures - 1});
+    }
+    const std::string input = BuildZip(entries);
+
+    const std::size_t before = heapLive;
+    heapPeak = heapLive;
+    core::OpenResult result = core::OpenDocumentBytes(input);
+    const std::size_t peak = heapPeak - before;
+
+    Expect(result.ok, "the picture document opens");
+    const auto parts = Unzip(result.sanitizedPackage);
+    for (int index = 0; index < kPictures; ++index) {
+        const auto found = parts.find("word/media/p" + std::to_string(index) + ".png");
+        Expect(found != parts.end() && found->second == pictures[index],
+               "picture " + std::to_string(index) + " is copied unchanged");
+    }
+    const std::size_t pictureBytes = kPictures * kPictureBytes;
+    std::cout << "picture package: peak " << peak / 1024 << " KiB above the input for "
+              << pictureBytes / 1024 << " KiB of pictures\n";
+    Expect(peak < pictureBytes + pictureBytes / 4,
+           "building the package holds one copy of the pictures (peak " +
+               std::to_string(peak / 1024) + " KiB)");
+}
+
 void TestPerformance(const fs::path& fixtures) {
     const fs::path path = fixtures / "features" / "long-300-pages.docx";
     double best = 1e9;
@@ -1874,6 +1982,7 @@ int main(int argc, char** argv) {
     TestChartFrames();
     TestClassification(fixtures);
     TestOpenDocument(fixtures);
+    TestPackagePeak();
     TestPerformance(fixtures);
     std::cout << checks - failures << " of " << checks << " checks passed\n";
     return failures == 0 ? 0 : 1;
