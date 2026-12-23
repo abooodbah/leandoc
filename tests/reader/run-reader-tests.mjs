@@ -2536,12 +2536,14 @@ describe("generations and scale", () => {
       });
       const { bytes, report } = await makeBigDocx(1000);
       await host.openDocument({ bytes, report, fileName: "thousand.docx", wait: false });
-      await host.page.waitForFunction(() => !document.getElementById("readerPane").hidden &&
-        document.querySelectorAll("#docBody section.docx").length > 0, null, { timeout: 30000 });
-      const early = await host.page.evaluate(() => ({
-        pages: document.querySelectorAll("#docBody section.docx").length,
-        state: document.documentElement.dataset.renderState
-      }));
+      // Read in the frame that first shows pages, not a round trip later:
+      // by then a fast machine may have added them all.
+      const first = await host.page.waitForFunction(() => {
+        const pages = document.querySelectorAll("#docBody section.docx").length;
+        return !document.getElementById("readerPane").hidden && pages > 0 &&
+          { pages, state: document.documentElement.dataset.renderState };
+      }, null, { timeout: 30000 });
+      const early = await first.jsonValue();
       const rendered = await host.waitFor((message) => message.type === "rendered", 60000, { includePast: true });
       const longest = await host.page.evaluate(() => Math.max(0, ...window.__longTasks));
       assert.ok(early.pages < 1000 && early.state === "loading", `first pages before the rest: ${JSON.stringify(early)}`);
@@ -2551,6 +2553,42 @@ describe("generations and scale", () => {
       console.log(`# 1,000 pages: reader ${rendered.ms} ms, longest task ${longest} ms, ${early.pages} pages shown first`);
     });
   });
+
+  // After the first screen, the pages of a long document join it a batch at a
+  // time, in steps that each end with a frame. The page's clock is replaced,
+  // so the result does not depend on how fast the machine is.
+  for (const [name, tick, expected] of [
+    ["a step adds batches of pages while its time is not used up", 0, (steps) => steps === 1],
+    ["a batch that takes the step's whole time is followed by a frame", 1000, (steps) => steps === 15]
+  ]) {
+    test(name, async () => {
+      await withHost({}, async (host) => {
+        await host.page.evaluate((advance) => {
+          let time = 1000;
+          performance.now = () => (time += advance);
+          window.__steps = 0;
+          const body = document.getElementById("docBody");
+          const count = () => body.querySelectorAll("section.docx").length;
+          let shown = 0;
+          const observer = new MutationObserver(() => {
+            // Callbacks run once for all the pages one task added.
+            const pages = count();
+            if (shown > 0 && pages > shown) {
+              window.__steps += 1;
+            }
+            shown = pages;
+          });
+          observer.observe(body, { childList: true, subtree: true });
+        }, tick);
+        const { bytes, report } = await makeBigDocx(300);
+        const rendered = await host.openDocument({ bytes, report, fileName: "steps.docx" });
+        assert.equal(rendered.pages, 300);
+        assert.equal(await host.page.locator("#docBody section.docx").count(), 300);
+        const steps = await host.page.evaluate(() => window.__steps);
+        assert.ok(expected(steps), `the 292 pages after the first screen came in ${steps} steps`);
+      });
+    });
+  }
 
   test("a stale generation is discarded", async () => {
     await withHost({}, async (host) => {
