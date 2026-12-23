@@ -3,6 +3,7 @@
 #include <gio/gdesktopappinfo.h>
 #include <gio/gio.h>
 #include <libsoup/soup.h>
+#include <sys/stat.h>
 #if defined(__GLIBC__)
 #include <malloc.h>
 #endif
@@ -17,6 +18,7 @@
 #include <memory>
 #include <optional>
 #include <string_view>
+#include <system_error>
 #include <utility>
 
 #include "Timing.h"
@@ -722,6 +724,7 @@ void LinuxApp::ActivateTab(unsigned id) {
     activeTab_ = id;
     UpdateTitle();
     if (!readerReady_) {
+        StartEarlyOpen(*FindTab(id));
         return;  // The reader's "ready" message shows the active tab.
     }
     SendTabs();
@@ -781,8 +784,58 @@ gboolean LinuxApp::OnHeapTrim(gpointer data) {
     return G_SOURCE_REMOVE;
 }
 
+// The web view needs a few hundred milliseconds to start and load the
+// reader. The first document is read on a thread of its own in that time,
+// so the reader's "ready" finds it done, or nearly.
+void LinuxApp::StartEarlyOpen(const Tab& tab) {
+    if (earlyOpen_) {
+        return;  // One at a time; another document is read when it is shown.
+    }
+    const auto stamp = StampOf(tab.path);
+    if (!stamp) {
+        return;
+    }
+    if (TimingEnabled()) {
+        TraceTiming(
+            "document-requested",
+            "tab=" + std::to_string(tab.id) +
+                " generation=" + std::to_string(tab.generation + 1));
+    }
+#if defined(__GLIBC__)
+    // The thread gets a heap of its own, and malloc_trim gives back only the
+    // end of the main one. glibc also raises both limits below each time a
+    // large block is freed, and the thread's heap then kept a 20 MB picture
+    // package's memory. Fixed at their defaults, large blocks go back to the
+    // system when they are freed, and so does the free end of any heap.
+    mallopt(M_MMAP_THRESHOLD, 128 * 1024);
+    mallopt(M_TRIM_THRESHOLD, 128 * 1024);
+#endif
+    try {
+        earlyOpen_.emplace(EarlyOpen{
+            tab.path, *stamp, std::async(std::launch::async, ReadDocument, tab.path)});
+    } catch (const std::system_error&) {
+        // No thread to be had: the document is read when it is shown.
+    }
+}
+
+// The document read early, if it is the one to show and its file has not
+// changed since. Anything else read early is dropped.
+std::optional<LinuxApp::OpenedDocument> LinuxApp::TakeEarlyOpen(const Tab* tab) {
+    if (!earlyOpen_) {
+        return std::nullopt;
+    }
+    EarlyOpen early = std::move(*earlyOpen_);
+    earlyOpen_.reset();
+    OpenedDocument opened = early.result.get();
+    if (tab == nullptr || tab->path != early.path || StampOf(tab->path) != early.stamp) {
+        return std::nullopt;
+    }
+    return opened;
+}
+
 void LinuxApp::ShowActiveTab(bool automaticReload) {
     Tab* tab = ActiveTab();
+    std::optional<OpenedDocument> early = TakeEarlyOpen(tab);
     if (tab == nullptr) {
         ClearPackage();
         g_clear_object(&directoryMonitor_);
@@ -808,18 +861,17 @@ void LinuxApp::ShowActiveTab(bool automaticReload) {
         return;
     }
 
-    if (TimingEnabled()) {
-        TraceTiming(
-            "document-requested",
-            "tab=" + std::to_string(tab->id) +
-                " generation=" + std::to_string(tab->generation + 1));
+    if (!early) {
+        if (TimingEnabled()) {
+            TraceTiming(
+                "document-requested",
+                "tab=" + std::to_string(tab->id) +
+                    " generation=" + std::to_string(tab->generation + 1));
+        }
+        early = ReadDocument(tab->path);
     }
-    const auto coreStart = std::chrono::steady_clock::now();
-    core::OpenResult result = core::OpenDocumentFile(tab->path);
-    lastCoreMs_ = static_cast<std::uint64_t>(
-        std::chrono::duration_cast<std::chrono::milliseconds>(
-            std::chrono::steady_clock::now() - coreStart)
-            .count());
+    core::OpenResult result = std::move(early->result);
+    lastCoreMs_ = early->coreMs;
     if (automaticReload && !result.ok && result.errorCode == "read-failed") {
         SendStatus(
             "The file is still changing or cannot be read. Keeping the last "
@@ -887,6 +939,31 @@ void LinuxApp::ShowActiveTab(bool automaticReload) {
         }
     }
     SendJson(json);
+}
+
+LinuxApp::OpenedDocument LinuxApp::ReadDocument(const std::filesystem::path& path) {
+    const auto start = std::chrono::steady_clock::now();
+    OpenedDocument opened;
+    opened.result = core::OpenDocumentFile(path);
+    opened.coreMs = static_cast<std::uint64_t>(
+        std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now() - start)
+            .count());
+    return opened;
+}
+
+// Which file a path names and when it last changed: replaced, rewritten, or
+// removed, it no longer matches.
+std::optional<LinuxApp::FileStamp> LinuxApp::StampOf(const std::filesystem::path& path) {
+    struct stat status = {};
+    if (stat(path.c_str(), &status) != 0) {
+        return std::nullopt;
+    }
+    return FileStamp{
+        static_cast<std::int64_t>(status.st_dev), static_cast<std::int64_t>(status.st_ino),
+        status.st_size,
+        status.st_mtim.tv_sec, status.st_mtim.tv_nsec,
+        status.st_ctim.tv_sec, status.st_ctim.tv_nsec};
 }
 
 void LinuxApp::WatchActiveTab() {
