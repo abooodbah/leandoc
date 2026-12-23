@@ -3,9 +3,11 @@
 #include <gtk/gtk.h>
 #include <webkit/webkit.h>
 
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
+#include <future>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -71,6 +73,13 @@ private:
         bool rendererStopped = false;
     };
 
+    struct OpenedDocument {
+        core::OpenResult result;
+        std::uint64_t coreMs = 0;
+    };
+    // Device, inode, size, and the times of the last write and change.
+    using FileStamp = std::array<std::int64_t, 7>;
+
     LinuxApp(GtkApplication* application, const HostOptions& options, int* smokeExitCode);
     ~LinuxApp();
 
@@ -84,6 +93,10 @@ private:
     void ActivateTab(unsigned id);
     void CloseTab(unsigned id);
     void ShowActiveTab(bool automaticReload);
+    static OpenedDocument ReadDocument(const std::filesystem::path& path);
+    static std::optional<FileStamp> StampOf(const std::filesystem::path& path);
+    void StartEarlyOpen(const Tab& tab);
+    std::optional<OpenedDocument> TakeEarlyOpen(const Tab* tab);
     void ClearPackage();
     void ScheduleHeapTrim();
     void WatchActiveTab();
@@ -259,6 +272,14 @@ private:
     GBytes* package_ = nullptr;
     unsigned packageTab_ = 0;
     unsigned packageGeneration_ = 0;
+
+    // The document being read while the reader starts (StartEarlyOpen).
+    struct EarlyOpen {
+        std::filesystem::path path;
+        FileStamp stamp;
+        std::future<OpenedDocument> result;
+    };
+    std::optional<EarlyOpen> earlyOpen_;
 
     GFileMonitor* directoryMonitor_ = nullptr;
     guint reloadTimer_ = 0;
