@@ -1169,6 +1169,12 @@ void TestPackagePeak() {
         Expect(found != parts.end() && found->second == pictures[index],
                "picture " + std::to_string(index) + " is copied unchanged");
     }
+
+    // A stored picture is not copied out, but its CRC is still checked.
+    entries[entries.size() - 2].crc32 = 12345;
+    ExpectEqual(core::OpenDocumentBytes(BuildZip(entries)).errorCode, "corrupt-zip",
+                "a stored picture with a wrong CRC is refused");
+
     const std::size_t pictureBytes = kPictures * kPictureBytes;
     std::cout << "picture package: peak " << peak / 1024 << " KiB above the input for "
               << pictureBytes / 1024 << " KiB of pictures\n";
