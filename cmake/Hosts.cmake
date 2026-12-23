@@ -179,6 +179,16 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   target_link_libraries(leandoc PRIVATE
     leandoc_core PkgConfig::GTK4 PkgConfig::WEBKITGTK PkgConfig::GIOUNIX PkgConfig::SOUP)
 
+  # Code nothing calls (parts of miniz, pugixml, and the core) stays out of
+  # the program, as the MSVC linker already does on Windows. GTK's pkg-config
+  # links with --export-dynamic, which would keep every function as an export
+  # of the program; nothing looks one up, so they are hidden.
+  foreach(target leandoc_core leandoc)
+    target_compile_options(${target} PRIVATE
+      -ffunction-sections -fdata-sections -fvisibility=hidden)
+  endforeach()
+  target_link_options(leandoc PRIVATE LINKER:--gc-sections)
+
   configure_file(
     "${LEANDOC_ROOT}/packaging/linux/io.github.abooodbah.leandoc.metainfo.xml.in"
     "${CMAKE_BINARY_DIR}/io.github.abooodbah.leandoc.metainfo.xml"
@@ -207,6 +217,12 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_test(
       NAME leandoc-linux-source-policy
       COMMAND "${LEANDOC_NODE_EXECUTABLE}" "${LEANDOC_ROOT}/tests/hosts/Test-LinuxSource.mjs")
+
+    # No code that nothing calls, and no exported functions.
+    add_test(
+      NAME leandoc-linux-binary
+      COMMAND bash "${LEANDOC_ROOT}/tests/hosts/Test-LinuxBinary.sh"
+              "$<TARGET_FILE:leandoc>" "${CMAKE_NM}")
 
     if(LEANDOC_ENABLE_GUI_TESTS)
       find_program(LEANDOC_XVFB_RUN_EXECUTABLE NAMES xvfb-run REQUIRED)

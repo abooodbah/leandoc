@@ -17,6 +17,9 @@
 6. The keyboard keeps working: after Ctrl+Tab (which GTK uses to move the
    focus into a hidden widget) and after Tab past the last control, the
    next keys still reach the page.
+7. The first document is read while the web view starts, once, and a file
+   that is replaced or removed before the reader is ready shows as it is by
+   then, not as it was read.
 """
 
 from __future__ import annotations
@@ -300,11 +303,47 @@ def keyboard_focus(build):
     print(f"keyboard focus: {after_ctrl_tab} of 3 keys after Ctrl+Tab, wrap to {wrapped}", flush=True)
 
 
+def read_while_loading(build):
+    features = ROOT / "tests" / "fixtures" / "features"
+    with Session(build, [features / "long-300-pages.docx"]) as app:
+        app.wait_timing("rendered", timeout=60)
+        requested = app.timings["document-requested"]
+        ready = app.timings["webview-ready"][0][0]
+        check(len(requested) == 1, f"the document is read once: {len(requested)}")
+        check(requested[0][0] < ready,
+              f"the document is read while the web view starts: {requested[0][0]} ms, ready {ready} ms")
+        check(requested[0][1]["tab"] == "1" and requested[0][1]["generation"] == "1",
+              f"the early read names tab 1, generation 1: {requested[0][1]}")
+        print(f"read while loading: requested {requested[0][0]} ms, ready {ready} ms", flush=True)
+    folder = Path(tempfile.mkdtemp(prefix="leandoc-early-"))
+    try:
+        document = folder / "report.docx"
+        for change in ("replaced", "removed"):
+            shutil.copyfile(features / "tables.docx", document)
+            wait_for_no_leftovers()
+            with Session(build, [document]) as app:
+                app.wait_timing("document-requested")
+                time.sleep(0.03)  # the small file is read by now, the reader far from ready
+                if change == "replaced":
+                    shutil.copyfile(features / "bullets.docx", folder / "next.docx")
+                    os.replace(folder / "next.docx", document)
+                    app.wait_timing("rendered", timeout=60)
+                    shown = app.eval("document.getElementById('docBody').textContent")
+                    check("Bullet" in shown and "Spans two columns" not in shown,
+                          f"a file replaced before the reader is ready shows its new text: {shown[:80]!r}")
+                else:
+                    document.unlink()
+                    app.wait("document.documentElement.dataset.renderState === 'fallback'")
+                    check(True, "a file removed before the reader is ready shows the fallback page")
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
 def main():
     build = Build.find(sys.argv[1] if len(sys.argv) > 1 else None)
     os.environ.setdefault("WEBKIT_DISABLE_COMPOSITING_MODE", "1")
     for step in (fallbacks, context_menu, crash_cap, non_utf8_names, themes, page_color, web_editor, images,
-                 keyboard_focus):
+                 keyboard_focus, read_while_loading):
         wait_for_no_leftovers()
         try:
             step(build)

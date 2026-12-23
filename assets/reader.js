@@ -1299,10 +1299,12 @@
     });
   }
 
-  // Long documents are attached a batch of pages at a time, one batch per
-  // frame, with the first pages shown at once. Laying out and styling a
-  // thousand pages in one task froze the page for seconds. "rendered" is
-  // still posted only when every page is in place.
+  // Long documents are attached a batch of pages at a time, with the first
+  // pages shown at once. Laying out and styling a thousand pages in one task
+  // froze the page for seconds. Batches follow each other for about SLICE_MS;
+  // then the window draws a frame and handles input. A frame after every
+  // batch, however short, made the browser draw 50 frames for 1,000 pages.
+  // "rendered" is still posted only when every page is in place.
   var PROGRESSIVE_PAGES = 60;
   var FIRST_BATCH = 8;
   var BATCH = 20;
@@ -5225,6 +5227,7 @@
           resolve(null);
           return;
         }
+        var sliceStart = now();
         if (next === 0 && view === "page") {
           candidates = mayBeTallPages(pages);
           keepFieldSources = candidates.length > 0;
@@ -5251,23 +5254,25 @@
             prepareDocumentDom(firstOut, 0, pages.length + added);
           }
         }
-        var batch = later.slice(next, next + BATCH);
-        var out = splitBatch(batch);
-        var fragment = document.createDocumentFragment();
-        out.forEach(function (page) {
-          fragment.appendChild(page);
-        });
-        wrapper.appendChild(fragment);
-        matchWhenNear(out.filter(function (page) {
-          return !page[MATCHED];
-        }));
-        prepareDocumentDom(out, FIRST_BATCH + next + added, pages.length + added);
-        added += out.length - batch.length;
-        // Lay out this batch now. WebKit lays out pages below the window
-        // only when something asks, so without this the whole document was
-        // laid out in one long task when the render finished.
-        void wrapper.offsetHeight;
-        next += batch.length;
+        do {
+          var batch = later.slice(next, next + BATCH);
+          var out = splitBatch(batch);
+          var fragment = document.createDocumentFragment();
+          out.forEach(function (page) {
+            fragment.appendChild(page);
+          });
+          wrapper.appendChild(fragment);
+          matchWhenNear(out.filter(function (page) {
+            return !page[MATCHED];
+          }));
+          prepareDocumentDom(out, FIRST_BATCH + next + added, pages.length + added);
+          added += out.length - batch.length;
+          // Lay out this batch now. WebKit lays out pages below the window
+          // only when something asks, so without this the whole document was
+          // laid out in one long task when the render finished.
+          void wrapper.offsetHeight;
+          next += batch.length;
+        } while (next < later.length && now() - sliceStart < SLICE_MS);
         if (next < later.length) {
           window.requestAnimationFrame(function () {
             window.setTimeout(step, 0);

@@ -70,7 +70,10 @@ as a `leandoc-message` event on `window`:
 - macOS: `callAsyncJavaScript` with the JSON text as an argument, parsed in
   the page, so booleans and numbers keep their JSON types.
 
-Nothing is sent before the reader's `ready`. Then the host sends `host`,
+The Linux host reads the first document on a thread of its own while the web
+view starts, and uses the result when the reader is ready, unless the file
+has changed since; then it is read again. Nothing is sent before the
+reader's `ready`. Then the host sends `host`,
 `theme`, `tabs` (Windows and Linux), and `document`, `fallback`, or `empty`.
 `rendered` and `renderFailed` for a stale tab or generation are ignored.
 

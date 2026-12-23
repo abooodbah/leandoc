@@ -90,6 +90,9 @@ assert.match(main, /G_APPLICATION_NON_UNIQUE/,
 assert.match(main, /g_application_get_is_remote/,
   "a second launch forwards and exits");
 
+assert.match(host, /mallopt\(M_MMAP_THRESHOLD, [^;]*;\s*mallopt\(M_TRIM_THRESHOLD, [^;]*;\s*#endif\s*try \{\s*earlyOpen_\.emplace/,
+  "memory freed by the thread that reads the first document goes back to the system");
+
 assert.match(editor, /Open in LibreOffice/);
 assert.match(editor, /WebEditorLabel\(/, "the web fallback follows the web editor setting");
 assert.match(editor, /WebEditorUrl\(/, "the web fallback follows the web editor setting");
