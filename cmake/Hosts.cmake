@@ -208,6 +208,12 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
       NAME leandoc-linux-source-policy
       COMMAND "${LEANDOC_NODE_EXECUTABLE}" "${LEANDOC_ROOT}/tests/hosts/Test-LinuxSource.mjs")
 
+    # No code that nothing calls, and no exported functions.
+    add_test(
+      NAME leandoc-linux-binary
+      COMMAND bash "${LEANDOC_ROOT}/tests/hosts/Test-LinuxBinary.sh"
+              "$<TARGET_FILE:leandoc>" "${CMAKE_NM}")
+
     if(LEANDOC_ENABLE_GUI_TESTS)
       find_program(LEANDOC_XVFB_RUN_EXECUTABLE NAMES xvfb-run REQUIRED)
       add_test(
