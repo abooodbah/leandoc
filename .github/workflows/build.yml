@@ -987,7 +987,11 @@ jobs:
           case "$SYSTEM" in
             Linux)
               bash tests/usage/run-linux.sh python3 tests/perf/compare_builds.py \
-                --before base/build/t --after build/t --rounds 16 ;;
+                --before base/build/t --after build/t --rounds 16
+              bash tests/usage/run-linux.sh python3 tests/perf/on_screen.py \
+                --before base/build/t --after build/t --rounds 12 > on-screen.md
+              cat on-screen.md
+              { echo; cat on-screen.md; } >> artifacts/compare/compare.md ;;
             Windows)
               python tests/perf/compare_builds.py --before base/dist --after dist --rounds 12 ;;
             macOS)
