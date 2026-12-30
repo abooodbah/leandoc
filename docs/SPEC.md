@@ -262,6 +262,9 @@ Reader to host: `ready`, `open`, `openRecent` {`path`, `id` when the host gave o
 `generation`, `pages`, `ms`}, `renderFailed` {`tab`, `generation`, `message`}.
 
 The host ignores `rendered`, `renderFailed` and `place` for a stale generation.
+A `document` in the same tab with the same `displayPath` is a reload and keeps
+the position. A host that sends no path means another file by a new
+`generation`.
 
 ### 4.4 Content Security Policy
 

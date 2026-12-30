@@ -148,6 +148,43 @@ test("a host about to be stopped asks for the place before the scrolling has set
   });
 });
 
+test("opening saves nothing, also after another document or when nothing moved", async () => {
+  const first = await makeStory(story(0, 60));
+  const second = await makeStory(story(100, 160));
+  await withHost({}, async (host) => {
+    await host.openDocument(first);
+    // Android's page sends one after a change of zoom.
+    await host.page.$eval("#docScroller", (node) => { node.dispatchEvent(new Event("scroll")); });
+    await pause(700);
+    assert.deepEqual(host.ofType("place"), [], "a scroll event with no scrolling");
+    await scrollTo(host, 2000);
+    const count = host.ofType("place").length;
+    assert.equal(count, 1);
+    await host.openDocument({ ...second, tab: 2 });
+    await pause(700);
+    assert.deepEqual(host.ofType("place").slice(count), [], "the new document's top is not a place");
+    await host.openDocument({ ...second, tab: 3, place: "v1;30;0;00000000", placeMatch: "content" });
+    await pause(700);
+    assert.equal(host.ofType("place").length, count, "nor is the place it was opened at");
+  });
+});
+
+test("another file in the same tab of a host without paths opens at its own place", async () => {
+  await withHost({}, async (host) => {
+    await host.openDocument({ ...await makeStory(story(0, 60)), displayPath: "" });
+    await scrollTo(host, 2000);
+    const second = await makeStory(story(100, 160));
+    await host.openDocument({ ...second, displayPath: "", generation: 2 });
+    assert.equal(await host.page.$eval("#docScroller", (node) => node.scrollTop), 0);
+    await scrollTo(host, 3000);
+    const { place } = host.ofType("place").at(-1);
+    await host.openDocument({ ...await makeStory(story(0, 60)), displayPath: "", generation: 3 });
+    await host.openDocument({ ...second, displayPath: "", generation: 4, place });
+    assert.match(place, /^v1;[1-9]/);
+    assert.ok(await host.page.$eval("#docScroller", (node) => node.scrollTop) > 2800);
+  });
+});
+
 test("a host that keeps no places gets none, and no setting", async () => {
   const { bytes, report } = await makeStory(story(0, 40));
   await withHost({ places: undefined }, async (host) => {

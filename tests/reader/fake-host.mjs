@@ -334,7 +334,7 @@ export class FakeHost {
       tab,
       generation,
       fileName,
-      displayPath: displayPath || `C:\\Users\\reader\\Documents\\${fileName}`,
+      displayPath: displayPath ?? `C:\\Users\\reader\\Documents\\${fileName}`,
       packageUrl,
       ...(place === undefined ? {} : { place, placeMatch: placeMatch || "content" }),
       report
