@@ -1,7 +1,8 @@
 // "Reopen a file where you stopped" (SPEC 5.4) in Chromium with a fake host:
 // what the page saves, where it opens again, and what it never does.
 import assert from "node:assert/strict";
-import { rmSync } from "node:fs";
+import { mkdirSync, rmSync } from "node:fs";
+import path from "node:path";
 import { after, before, test } from "node:test";
 import { FakeHost, launchBrowser, stageAssets } from "./fake-host.mjs";
 import { makeBigDocx } from "./make-big-docx.mjs";
@@ -431,4 +432,21 @@ test("the reader can forget every place", async () => {
     await host.send({ type: "placesCleared", ok: false });
     assert.match(await host.page.textContent("#statusToast"), /could not forget/);
   });
+});
+
+test("screenshots of the setting, in light and dark and in each language", async () => {
+  const folder = path.resolve(import.meta.dirname, "../../artifacts/reader-screenshots");
+  mkdirSync(folder, { recursive: true });
+  const { bytes, report } = await makeStory(story(0, 10));
+  for (const [theme, language] of [["light", "en"], ["dark", "en"], ["light", "zh-CN"], ["light", "ja"], ["light", "ru"]]) {
+    await withHost({ theme, language, query: `?lang=${language}` }, async (host) => {
+      await host.openDocument({ bytes, report });
+      await host.page.click("#settingsButton");
+      await host.page.$eval("#settingsPlaces", (node) => node.scrollIntoView({ block: "center" }));
+      const cut = await host.page.$$eval("#settingsPlaces *", (nodes) => nodes.filter((node) => node.scrollWidth > node.clientWidth + 1 && getComputedStyle(node).display !== "inline").map((node) => node.textContent));
+      assert.deepEqual(cut, [], `nothing is cut off (${language})`);
+      await host.page.evaluate(() => document.fonts.ready);
+      await host.page.screenshot({ path: path.join(folder, `settings-places-${language}-${theme}.png`) });
+    });
+  }
 });
