@@ -56,8 +56,8 @@ fi
 rm -f "$log"
 
 # U-16
-work=$(mktemp -d)
-work=$(cd "$work" && pwd -P)
+# Not in the temporary folder: macOS writes that path with and without /private.
+work=$(mktemp -d "$(cd "$out" && pwd -P)/u16.XXXXXX")
 cp tests/hosts/fixtures/smoke.docx "$work/report.docx"
 found_line() {
   LEANDOC_TEST_DATA_DIR="$work" run_with_timeout 30 "$binary" --trace-timing --exit-after-render=500 -- "$work/report.docx" 2>&1 |

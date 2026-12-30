@@ -5,7 +5,8 @@
 //
 // WebView2 reads WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS itself, so LeanDoc
 // needs no hook for this: the test asks for a debugging port and drives the
-// page through it.
+// page through it. LEANDOC_BROWSER_PROFILE=plain (a measuring switch) keeps
+// LeanDoc's own arguments from taking its place.
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -25,7 +26,8 @@ const pause = (milliseconds) => new Promise((resolve) => setTimeout(resolve, mil
 
 async function withLeanDoc(body) {
   const child = spawn(program, ["--trace-timing", "--", report], {
-    env: { ...process.env, LEANDOC_TEST_DATA_DIR: path.dirname(places), WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}` },
+    env: { ...process.env, LEANDOC_TEST_DATA_DIR: path.dirname(places),
+      LEANDOC_BROWSER_PROFILE: "plain", WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}` },
     stdio: ["ignore", "pipe", "ignore"]
   });
   let browser;
@@ -36,7 +38,17 @@ async function withLeanDoc(body) {
       assert.ok(tries < 300, `the document was never rendered: ${output}`);
       await pause(100);
     }
-    browser = await chromium.connectOverCDP(`http://127.0.0.1:${PORT}`);
+    for (let tries = 0; !browser; tries += 1) {
+      browser = await chromium.connectOverCDP(`http://127.0.0.1:${PORT}`).catch((error) => {
+        if (tries < 20) {
+          return null;
+        }
+        const running = execFileSync("powershell", ["-NoProfile", "-Command",
+          "(Get-CimInstance Win32_Process -Filter \"name='msedgewebview2.exe'\" | Where-Object CommandLine -notmatch '--type=').CommandLine"], { encoding: "utf8" });
+        throw new Error(`no debugging port (${error.message.split("\n")[0]}); the browser runs as: ${running}`);
+      });
+      await pause(500);
+    }
     const page = browser.contexts()[0].pages().find((item) => item.url().includes("reader.html"));
     await body(page);
   } finally {
