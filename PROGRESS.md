@@ -35,7 +35,8 @@ Updated: 2026-12-30
   | 300-page report, settled | 1,214 ms | 1,121 ms | -7.7% |
 
   So the 3-page report is not faster: its `rendered` came 4.7% sooner in the
-  same run, but part of the layout now follows it. The 300-page report is.
+  same run, so about 30 ms moved to after it (where to was not looked for).
+  The 300-page report is.
   The display was not read on Windows or macOS.
 - Slower, on Linux in the 300-page report: page to reading view, 1,467 ms
   instead of 1,419 (+3.4%, noise -0.2%; +1.4, +1.4 and +0.8% in earlier runs).
