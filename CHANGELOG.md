@@ -15,6 +15,9 @@ versioning.
 
 ### Changed
 
+- Pages with numbered lists are laid out when they come near the window, as
+  other pages are, and a long document's text is read and checked in fewer
+  passes. Long documents open sooner.
 - Switching between the page view and the reading view, reloading, and going
   back to a tab keep the line at the top of the window. Before, they kept the
   share of the document's height, which could be another section.

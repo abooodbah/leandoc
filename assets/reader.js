@@ -1592,6 +1592,22 @@
     });
   }
 
+  // JSZip decodes UTF-8 in script, 16 KiB at a time. The browser's own decoder
+  // gives the same text (a byte order mark kept, as JSZip keeps it) sooner.
+  function readTextNatively(zip) {
+    var decoder = new TextDecoder("utf-8", { ignoreBOM: true });
+    Object.keys(zip.files).forEach(function (name) {
+      var file = zip.files[name];
+      var read = file.async;
+      file.async = function (type) {
+        return type === "string"
+          ? read.call(file, "uint8array").then(function (bytes) { return decoder.decode(bytes); })
+          : read.apply(file, arguments);
+      };
+    });
+    return zip;
+  }
+
   // docx-preview opens a package with JSZip.loadAsync; a Strict OOXML one
   // is rewritten to the transitional form there (Fixups.transitionalPackage),
   // before docx-preview reads any part of it.
@@ -1602,7 +1618,7 @@
     }
     var load = zip.loadAsync;
     var open = function () {
-      return load.apply(this, arguments).then(Fixups.transitionalPackage);
+      return load.apply(this, arguments).then(readTextNatively).then(Fixups.transitionalPackage);
     };
     open.leanDocStrict = true;
     zip.loadAsync = open;
@@ -5880,12 +5896,92 @@
     page[PAGE_FIELDS] = null;
   }
 
+  // List numbers on lazy pages
+  //
+  // content-visibility brings style containment, which hides from a page the
+  // counters that ran before it: every list would start again on every page.
+  // docx-preview's counters follow three rules, so they can be followed here
+  // and each part of a page given their values at its start. All of them start
+  // at the values of one counter-reset list. A numbered paragraph sets the
+  // counter one level below its own back to its start, then adds one to its
+  // own (in its ::before, which a continued part does not have).
+  var COUNTER = /(docx-num-([\w-]+)-(\d+)) (-?\d+)/g;
+  var LIST_ITEM = /(?:^|\s)docx-num-([\w-]+)-(\d+)(?:\s|$)/;
+  var lazyLists = !!(window.CSS && CSS.supports && CSS.supports("counter-set", "a 1"));
+  var listCounters = null;
+
+  // The document's counters at their start: list -> level -> { name, start, value }.
+  function startListCounters() {
+    listCounters = new Map();
+    elements.docStyles.querySelectorAll("style").forEach(function (style) {
+      var rule = /counter-reset:([^;}]*docx-num-[^;}]*)/.exec(style.textContent);
+      ((rule && rule[1].match(COUNTER)) || []).forEach(function (text) {
+        var fields = new RegExp(COUNTER.source).exec(text);
+        if (!listCounters.has(fields[2])) {
+          listCounters.set(fields[2], new Map());
+        }
+        listCounters.get(fields[2]).set(Number(fields[3]), {
+          name: fields[1], start: Number(fields[4]), value: Number(fields[4])
+        });
+      });
+    });
+  }
+
+  // Gives each part of `page` (its header, text, and notes) the counters of
+  // the lists in it, and follows them to the end of the page.
+  function carryListCounters(page, items) {
+    var seen = new Map();
+    var values = [];
+    items.forEach(function (item) {
+      var match = LIST_ITEM.exec(item.className);
+      var levels = match && listCounters.get(match[1]);
+      if (!levels) {
+        return;
+      }
+      var part = item;
+      while (part.parentNode !== page) {
+        part = part.parentNode;
+      }
+      if (!seen.has(part)) {
+        seen.set(part, new Set());
+      }
+      if (!seen.get(part).has(match[1])) {
+        seen.get(part).add(match[1]);
+        levels.forEach(function (counter) {
+          values.push({ part: part, text: counter.name + " " + counter.value });
+        });
+      }
+      var level = Number(match[2]);
+      if (levels.has(level + 1)) {
+        levels.get(level + 1).value = levels.get(level + 1).start;
+      }
+      if (levels.has(level) && !item.hasAttribute("data-ld-continued")) {
+        levels.get(level).value += 1;
+      }
+    });
+    seen.forEach(function (_lists, part) {
+      part.style.counterReset = values.filter(function (value) {
+        return value.part === part;
+      }).map(function (value) {
+        return value.text;
+      }).join(" ");
+    });
+  }
+
   // Prepares newly attached pages: lazy layout, page numbers, document ids
   // moved aside, and links. `first` is the index of pages[0] in the document.
   function prepareDocumentDom(pages, first, pageCount) {
+    // Pages come in order, or again from the first.
+    if (first === 0) {
+      startListCounters();
+    }
     pages.forEach(function (page, offset) {
-      if (currentView === "page" && page.nodeName === "SECTION" &&
-          !page.querySelector("p[class*='docx-num-']")) {
+      var items = currentView === "page" && page.nodeName === "SECTION"
+        ? page.querySelectorAll("p[class*='docx-num-']") : [];
+      if (items.length && lazyLists) {
+        carryListCounters(page, items);
+      }
+      if (currentView === "page" && page.nodeName === "SECTION" && (lazyLists || !items.length)) {
         var size = lazyPageSize(page);
         if (size) {
           page.style.containIntrinsicSize = size;
