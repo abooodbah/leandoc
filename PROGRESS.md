@@ -1,6 +1,54 @@
 # Progress
 
-Updated: 2026-11-14
+Updated: 2026-12-30
+
+## Reopening a document where the reader stopped (after 0.7.1)
+
+- The rules are in docs/SPEC.md, section 5.4: a place is a paragraph and a
+  character, kept under hashes in `places.txt`, apart from the recent files.
+- Tests came first (`tests/reader/places.test.mjs`, `leandoc-places`, U-16).
+- `tests/perf/compare_builds.py` and the `compare-builds` job time two builds
+  in turns on one machine. Against 0.7.1, feature included (medians, CI run
+  52760098028; the same build measured twice differed by at most 1.3%):
+
+  | Measure | 0.7.1 | Now | Change |
+  | --- | ---: | ---: | ---: |
+  | 3-page report rendered, Linux | 718 ms | 678 ms | -5.6% |
+  | 300-page report rendered, Linux | 1,362 ms | 1,265 ms | -7.1% |
+  | Its private memory, Linux | 211.4 MiB | 205.3 MiB | -2.9% |
+  | Find in it, Linux | 170 ms | 48 ms | -71.8% |
+  | 3-page report rendered, Windows | 573 ms | 576 ms | +0.4% |
+  | 300-page report rendered, Windows | 1,006 ms | 890 ms | -11.5% |
+  | Its private memory, Windows | 183.3 MiB | 168.5 MiB | -8.0% |
+
+  Runs 52742675566 and 52746306718 agree: the 300-page report rendered 6.4%
+  and 8.2% sooner on Linux, 12.0% and 15.2% on Windows.
+- `rendered` in that table is written when every page is in place, before the
+  frame that draws them. Read from the display instead
+  (`tests/perf/on_screen.py`, Linux, CI run 52767434080, 12 rounds, medians;
+  0.7.1 again differed by at most 0.9%):
+
+  | On the screen, Linux | 0.7.1 | Now | Change |
+  | --- | ---: | ---: | ---: |
+  | 3-page report, first text, and settled | 674 ms | 678 ms | +0.5% |
+  | 300-page report, first text | 925 ms | 890 ms | -3.7% |
+  | 300-page report, settled | 1,214 ms | 1,121 ms | -7.7% |
+
+  So the 3-page report is not faster: its `rendered` came 4.7% sooner in the
+  same run, so about 30 ms moved to after it (where to was not looked for).
+  The 300-page report is.
+  The display was not read on Windows or macOS.
+- Slower, on Linux in the 300-page report: page to reading view, 1,467 ms
+  instead of 1,419 (+3.4%, noise -0.2%; +1.4, +1.4 and +0.8% in earlier runs).
+- Part of the gain is work put off: pages with lists are now laid out when they
+  come near the window. Scrolling from top to bottom then takes 1.1% longer
+  (noise -0.8%), its 95th percentile frame 62 ms instead of 60, and the memory
+  saving is gone once every page was in the window (240.6 MiB instead of
+  237.0).
+- The macOS runner is too uneven for these times (1 to 4 s for one build), so
+  nothing is claimed there.
+- LeanDoc for Android takes these files from a commit until the next release
+  is tagged; then pin the tag.
 
 ## LeanDoc 0.2.0: plan
 

@@ -24,6 +24,7 @@ set(LEANDOC_CORE_SOURCES
   DocCore.cpp
   Links.cpp
   Odt.cpp
+  Places.cpp
   Word.cpp
   Xml.cpp
   Zip.cpp)

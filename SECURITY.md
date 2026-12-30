@@ -19,6 +19,11 @@ dependencies.
   permission requests, and script dialogs. Links open in the system handler
   only for `http`, `https`, and `mailto`, and only after a click.
 - The editor is started with an argument list, never through a shell.
+- Where you stopped in each document is kept in one local file, by hashes of
+  the document's part list and path. The hashes have no secret in them, so
+  someone who can read that file and has a copy of a document can tell that it
+  was read. The reader page is never given the hashes, and a place read from the
+  file is checked against a fixed pattern before it is used.
 - The only request LeanDoc's own code makes is the update check, and only
   when the user has turned it on in Settings: at most one HTTPS `GET` a day
   to `api.github.com` for the latest release, made by the native host with a

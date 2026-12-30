@@ -138,6 +138,14 @@ step in the editor order above. LeanDoc makes no request itself: the browser
 opens the page after the click. Zoom stays per session in the reader. The smoke
 test writes no settings.
 
+Where the reader stopped in each document is kept apart from the settings, in
+`places.txt`: `%LOCALAPPDATA%\LeanDoc` on Windows, `$XDG_STATE_HOME/leandoc`
+on Linux, `~/Library/Application Support/LeanDoc` on macOS. All three hosts use
+`src/core/Places.h` for its keys, lines, limits and writing
+([SPEC 5.4](../SPEC.md)). A host puts a found place in the `document` message,
+saves what a `place` message brings for the tab's current generation, and
+removes the file on `clearPlaces`.
+
 The update check is off unless its value is 1 or true. Each of the three
 is written alone when it changes, never with the other settings, and they
 are read again before a check, so two LeanDoc processes cannot write older

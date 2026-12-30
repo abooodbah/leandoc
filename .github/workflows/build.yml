@@ -8,6 +8,10 @@ on:
       - 'v*'
   pull_request:
   workflow_dispatch:
+    inputs:
+      compare_base:
+        description: "A tag, branch or commit to measure this ref against (blank: no comparison)"
+        default: ""
 
 permissions:
   contents: read
@@ -886,6 +890,132 @@ jobs:
         if: failure()
         shell: bash
         run: node scripts/ci-log.mjs annotate "$RUNNER_TEMP/ci.log" "perf-memory Windows"
+
+  # Before and after on one machine: this ref against `compare_base`, taking
+  # turns (tests/perf/compare_builds.py). Run by hand only.
+  compare-builds:
+    name: Compare builds (${{ matrix.system }})
+    if: github.event_name == 'workflow_dispatch' && inputs.compare_base != ''
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: Linux
+            runner: ubuntu-24.04
+          - system: Windows
+            runner: windows-latest
+          - system: macOS
+            runner: macos-15
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Check out the base beside it
+        shell: bash
+        env:
+          BASE: ${{ inputs.compare_base }}
+        run: |
+          commit=$(git rev-parse --verify --quiet "origin/$BASE^{commit}" || git rev-parse --verify "$BASE^{commit}")
+          git worktree add --detach base "$commit"
+          echo "before: $commit, after: $(git rev-parse HEAD)" | tee compare-refs.txt
+
+      - name: Install Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Build both (Linux)
+        if: matrix.system == 'Linux'
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake dbus-x11 imagemagick libgtk-4-dev libwebkitgtk-6.0-dev ninja-build \
+            pkg-config xvfb xdotool
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          for tree in . base; do
+            (cd "$tree" && npm ci --ignore-scripts --no-audit --no-fund &&
+              cmake -S . -B build/t -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF &&
+              cmake --build build/t --parallel)
+          done
+
+      - name: Build both (Windows)
+        if: matrix.system == 'Windows'
+        shell: pwsh
+        run: |
+          foreach ($tree in '.', 'base') {
+            Push-Location $tree
+            & pwsh -NoProfile -File ./scripts/build.ps1 -Configuration Release -Platform x64
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+            Pop-Location
+          }
+
+      - name: Build both (macOS)
+        if: matrix.system == 'macOS'
+        shell: bash
+        run: |
+          for tree in . base; do
+            (cd "$tree" && npm ci --ignore-scripts --no-audit --no-fund &&
+              cmake -S . -B build/macos -G Xcode -DBUILD_TESTING=OFF &&
+              cmake --build build/macos --config Release)
+          done
+
+      # Also written to the log as base64: "SHOT <file>" before each picture.
+      - name: Take pictures of a document opened again (Linux)
+        if: matrix.system == 'Linux'
+        shell: bash
+        run: |
+          bash tests/usage/run-linux.sh python3 tests/usage/reopen_shots.py \
+            --before base/build/t --after build/t --out artifacts/compare/reopen
+          for shot in artifacts/compare/reopen/*.png; do
+            echo "SHOT $(basename "$shot") $(sha256sum "$shot" | cut -d' ' -f1)"
+            base64 -w 4000 "$shot"
+            echo "SHOT end"
+          done
+
+      - name: Compare them
+        shell: bash
+        env:
+          SYSTEM: ${{ matrix.system }}
+        run: |
+          case "$SYSTEM" in
+            Linux)
+              bash tests/usage/run-linux.sh python3 tests/perf/compare_builds.py \
+                --before base/build/t --after build/t --rounds 16
+              bash tests/usage/run-linux.sh python3 tests/perf/on_screen.py \
+                --before base/build/t --after build/t --rounds 12 > on-screen.md
+              cat on-screen.md
+              { echo; cat on-screen.md; } >> artifacts/compare/compare.md ;;
+            Windows)
+              python tests/perf/compare_builds.py --before base/dist --after dist --rounds 12 ;;
+            macOS)
+              after=$(find build/macos -name LeanDoc.app -type d | head -1)
+              python3 tests/perf/compare_builds.py --before "base/$after" --after "$after" --rounds 16 ;;
+          esac
+          cat compare-refs.txt artifacts/compare/compare.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Report the comparison as a notice
+        if: always()
+        shell: bash
+        run: node tests/perf/annotate-results.mjs artifacts/compare/compare.md "Before and after on ${{ matrix.system }}"
+
+      - name: Upload the comparison
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: compare-${{ matrix.system }}
+          path: |
+            compare-refs.txt
+            artifacts/compare/*.json
+            artifacts/compare/*.md
+            artifacts/compare/reopen/*.png
+          retention-days: 30
 
   release-engineering:
     name: Release engineering

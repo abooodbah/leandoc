@@ -1,7 +1,7 @@
 // Builds, at test time, a one-section US Letter document (1 inch margins) around
 // a body written by the test, with a style sheet of Times New Roman 11 pt text,
-// no spacing around paragraphs, and a one-pixel PNG as rId5. Returns bytes and
-// a report.
+// no spacing around paragraphs, and a one-pixel PNG as rId5, and a numbering
+// part when the test gives one. Returns bytes and a report.
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
@@ -57,17 +57,24 @@ export function makeStyles(extra = "") {
 </w:styles>`;
 }
 
-export async function makeBodyDocx(body, { styles = makeStyles() } = {}) {
+export async function makeBodyDocx(body, { styles = makeStyles(), numbering = "" } = {}) {
   const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:document ${Object.entries(NS).map(([key, value]) => `xmlns:${key}="${value}"`).join(" ")}><w:body>${body}
 ${SECTION}
 </w:body></w:document>`;
   const zip = new JSZip();
   const options = { date: FIXED_DATE };
-  zip.file("[Content_Types].xml", CONTENT_TYPES, options);
+  zip.file("[Content_Types].xml", numbering ? CONTENT_TYPES.replace("</Types>",
+    `<Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/></Types>`)
+    : CONTENT_TYPES, options);
   zip.file("_rels/.rels", ROOT_RELS, options);
   zip.file("word/document.xml", documentXml, options);
-  zip.file("word/_rels/document.xml.rels", DOCUMENT_RELS, options);
+  zip.file("word/_rels/document.xml.rels", numbering ? DOCUMENT_RELS.replace("</Relationships>",
+    `<Relationship Id="rId6" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/></Relationships>`)
+    : DOCUMENT_RELS, options);
+  if (numbering) {
+    zip.file("word/numbering.xml", numbering, options);
+  }
   zip.file("word/styles.xml", styles, options);
   zip.file("word/settings.xml", SETTINGS, options);
   zip.file("word/media/image1.png", PIXEL, options);

@@ -245,20 +245,26 @@ Host to reader:
 
 | type | fields |
 | --- | --- |
-| `host` | `platform`, `version`, `editor` {`kind`: `word`, `libreoffice`, `pages`, `default`, `web`; `label`}, `tabs` (bool) |
+| `host` | `platform`, `version`, `editor` {`kind`: `word`, `libreoffice`, `pages`, `default`, `web`; `label`}, `tabs` (bool), `places` (true when the host keeps reading places) |
 | `theme` | `theme` (`system`, `light`, `dark`), `view` (`page`, `reading`) |
 | `tabs` | `tabs` [{`id`, `name`, `path`}], `active` |
-| `document` | `tab`, `generation`, `fileName`, `displayPath`, `packageUrl`, `report` (the `ReportToJson` object) |
+| `document` | `tab`, `generation`, `fileName`, `displayPath`, `packageUrl`, `report` (the `ReportToJson` object); for a document with a saved place `place` and `placeMatch` (`content`, `path`, `name`), section 5.4 |
 | `fallback` | `tab`, `fileName`, `displayPath`, `report` |
 | `empty` | `recent` [{`path`, `name`, optional opaque `id`}] |
 | `status` | `message`, `tone` (`info`, `warning`, `error`) |
+| `placesCleared` | `ok` (bool) |
+| `savePlace` | none. A host that may be stopped soon asks for a place not yet saved (Android, on pause) |
 
 Reader to host: `ready`, `open`, `openRecent` {`path`, `id` when the host gave one}, `clearRecent`,
 `openInEditor` {`tab`}, `link` {`href`}, `setTheme` {`theme`}, `setView`
-{`view`}, `selectTab` {`id`}, `closeTab` {`id`}, `reload`, `rendered` {`tab`,
+{`view`}, `place` {`tab`, `generation`, `place`}, `clearPlaces`, `selectTab`
+{`id`}, `closeTab` {`id`}, `reload`, `rendered` {`tab`,
 `generation`, `pages`, `ms`}, `renderFailed` {`tab`, `generation`, `message`}.
 
-The host ignores `rendered` and `renderFailed` for a stale generation.
+The host ignores `rendered`, `renderFailed` and `place` for a stale generation.
+A `document` in the same tab with the same `displayPath` is a reload and keeps
+the position. A host that sends no path means another file by a new
+`generation`.
 
 ### 4.4 Content Security Policy
 
@@ -301,18 +307,20 @@ Common to all hosts:
 - Tabs keep only the path, file stamp, and generation. Background tabs keep no
   package or DOM; selecting a tab reads the file again.
 - Reload when the active file changes on disk (poll or file monitor), keeping
-  the reading position by ratio.
+  the reading place (section 5.4).
 - Drag and drop of supported files, command-line paths, File > Open.
 - Settings: theme, view, zoom, and up to 10 recent paths. Windows
   `HKCU\Software\LeanDoc`; Linux `$XDG_CONFIG_HOME/leandoc/settings.ini`;
-  macOS `NSUserDefaults`. Nothing else is written.
+  macOS `NSUserDefaults`. Outside these, only the reading places are written
+  (section 5.4).
 - `--smoke-test FILE` renders FILE, waits for `rendered`, checks the DOM, and
   exits 0 or 1 within 20 s, as LeanMark does.
 - Test hooks for the [test plan](TEST_PLAN.md), inert without their flags:
   `--trace-timing` prints `LEANDOC_TIMING <event> <ms since process start>`
   to stdout, flushed per line, for `process-start`, `window-visible`,
   `webview-ready`, `document-requested`, `package-served` (with core ms and
-  bytes), and `rendered` (with pages and the reader's ms).
+  bytes), `place-found` (with how the saved place was found), and `rendered`
+  (with pages and the reader's ms).
   `--exit-after-render=MS` quits cleanly MS milliseconds after the first
   `rendered`, so a harness can sample memory first. Web runtime processes stay
   descendants of the LeanDoc process where the platform allows, and
@@ -320,6 +328,50 @@ Common to all hosts:
 - WebView2: re-measure LeanMark's browser arguments rather than copying them;
   keep tracking prevention off and one user-data folder per install with
   identical environment options.
+
+### 5.4 Reading places
+
+A document opens again where the reader stopped, after LeanDoc was closed or
+ended by the system, in either view.
+
+- **Place:** the paragraph at the top of the window by the core's paragraph
+  index, the character that starts the first whole line, and an 8-digit hash
+  of the paragraph's text with its spaces and case evened out:
+  `v1;<paragraph>;<character>;<hash>`. Never pixels: a place holds at another
+  window size, zoom or view. The top of a document is `v1;0;0;00000000`.
+- **Saving:** 0.4 s after the reader's own scrolling stops, and before a tab
+  is left or closed. Opening a document, switching views and reloading save
+  nothing, so they never move a place.
+- **Keys:** `content`, a 64-bit FNV-1a hash of the names, sizes and CRC-32
+  values in the file's ZIP directory, which the core has already read; and
+  `path`, the same hash of the full path (in lower case on Windows). A copied,
+  renamed or repacked file keeps its place. The hashes are not salted, so
+  whoever has the store and a document can match them.
+- **Edited file:** no entry has its content, but one has its path. The place
+  is then the paragraph with the same text hash nearest to the old index. If
+  there is none, it is the old index; past the end of the document, the last
+  paragraph. Where a host knows only a file's display name (Android), a match
+  by name counts only when the same paragraph text is found: another document
+  may have that name.
+- **What wins:** in a running window, a document's own position before a
+  reload, a view switch or a tab switch wins over the stored place. A click on
+  a heading, a link or a match of Find always wins, and any input ends the
+  page's holding on to a place.
+- **Showing it:** the document appears at its place. Its first pages are not
+  shown before. A long document is shown once the pages around the place are
+  laid out. Until the first input the page keeps the place where it is when
+  pages above it change their height.
+- **Store:** `%LOCALAPPDATA%\LeanDoc\places.txt`,
+  `$XDG_STATE_HOME/leandoc/places.txt`,
+  `~/Library/Application Support/LeanDoc/places.txt`. One line for each
+  document: content key, path key, place, seconds. At most 1,000 lines, the
+  oldest saved dropped first, and at most 256 KiB read. Written to a file
+  beside it, then renamed. A missing, damaged or locked store means no place,
+  never an error. It is apart from the recent list, and clearing one leaves
+  the other.
+- **Forgetting:** "Forget all reading positions" in Settings removes the file.
+- **Tests:** a launch with a test hook uses `LEANDOC_TEST_DATA_DIR` for the
+  store, and keeps no places without it.
 
 Integration:
 

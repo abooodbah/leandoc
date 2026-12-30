@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Usage tasks U-01 to U-15 from docs/TEST_PLAN.md on the real Linux host.
+"""Usage tasks U-01 to U-16 from docs/TEST_PLAN.md on the real Linux host.
 
 Each task drives the real GTK window the way a person would: launches from
 the command line (as a file manager does), second launches, real keyboard
@@ -822,6 +822,83 @@ def u15(ctx):
         check(outcomes["third.docx"]["state"] == "ready" and outcomes["third.docx"]["tabs"] == 3,
               f"other tabs are unaffected: {outcomes['third.docx']}")
         return "; ".join(f"{n}: {s['state']} '{s['message']}'" for n, s in outcomes.items())
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def top_text(app):
+    """The first paragraph with a line in the window, by its text."""
+    return app.js("""const top = document.getElementById('docScroller').getBoundingClientRect().top;
+        const node = [...document.querySelectorAll('#docBody p.ld-p')].find((p) =>
+          p.textContent.trim() && p.getBoundingClientRect().bottom > top + 1);
+        return node ? node.textContent.slice(0, 60) : '';""")
+
+
+@task("U-16", "Reopen a document where it was left, after a kill, in both views")
+def u16(ctx):
+    work = Path(tempfile.mkdtemp(prefix="leandoc-u16-"))
+    try:
+        data = work / "data"
+        config = work / "config"
+        config.mkdir()
+        places = data / "places.txt"
+        report = work / "a name to keep private.docx"
+        shutil.copy(ctx.docs["report-60"], report)
+        long = make_report.make_report(work / "long.docx", 300)
+        options = {"config_dir": config, "env": {"LEANDOC_TEST_DATA_DIR": str(data)}}
+
+        app = session(ctx.build, [report], **options)
+        with app:
+            app.wait_render()
+            focus(app)
+            key(*["Next"] * 12)
+            time.sleep(1.2)
+            left = top_text(app)
+            check(scroll_top(app) > 2000, "Page Down scrolled the document")
+            # Killed, not closed: the place is saved while the document is read.
+            app.process.kill()
+        check(places.is_file(), "a place was saved before the kill")
+        text = places.read_text()
+        check(re.fullmatch(r"[0-9a-f]{16}\t[0-9a-f]{16}\tv1;\d+;\d+;[0-9a-f]{8}\t\d+\n", text) is not None,
+              f"the file holds keys and a place only: {text!r}")
+
+        with session(ctx.build, [report], **options) as app:
+            app.wait_render()
+            check(top_text(app) == left, f"opened at the place: {top_text(app)!r}, {left!r}")
+            ctx.shot(app, "U-16")
+            click_element(app, "#viewReading")
+            app.wait_render()
+            time.sleep(0.3)
+            check(top_text(app) == left, f"the reading view shows it: {top_text(app)!r}")
+        with session(ctx.build, [report], **options) as app:
+            app.wait_render()
+            check(app.eval("document.documentElement.dataset.view") == "reading", "the reading view is kept")
+            check(top_text(app) == left, f"reopened in the other view: {top_text(app)!r}")
+
+        # The end of a long document, whose last pages are laid out last.
+        with session(ctx.build, [long], **options) as app:
+            app.wait_render()
+            click_element(app, "#viewPage")
+            app.wait_render()
+            focus(app)
+            app.js("document.getElementById('docScroller').focus(); return 1")
+            key("End")
+            time.sleep(1.5)
+            end = top_text(app)
+        with session(ctx.build, [long], **options) as app:
+            app.wait_render()
+            time.sleep(0.5)
+            check(top_text(app) == end, f"the end of 300 pages: {top_text(app)!r}, {end!r}")
+            check(len(places.read_text().splitlines()) == 2, "one place for each document")
+            app.js("document.getElementById('settingsButton').click(); return 1")
+            click_element(app, "#settingsPlacesClear")
+            app.wait("!document.getElementById('statusToast').hidden")
+            ctx.shot(app, "U-16-settings")
+        check(not places.exists(), "forgetting the places removes the file")
+        with session(ctx.build, [report], **options) as app:
+            app.wait_render()
+            check(scroll_top(app) == 0, "and the document opens at its top")
+        return f"left and reopened at {left[:40]!r}; end of 300 pages {end[:40]!r}"
     finally:
         shutil.rmtree(work, ignore_errors=True)
 

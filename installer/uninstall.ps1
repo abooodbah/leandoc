@@ -263,6 +263,15 @@ if (Test-Path -LiteralPath $WebViewDir -PathType Container) {
             $WebViewDir, $_.Exception.Message)
     }
 }
+# Where the user stopped in each document (src/core/Places.h).
+$PlacesFile = Join-Path $DataDir 'places.txt'
+if (Test-Path -LiteralPath $PlacesFile -PathType Leaf) {
+    try {
+        [IO.File]::Delete($PlacesFile)
+    } catch {
+        Write-Warning ('Could not remove {0}. {1}' -f $PlacesFile, $_.Exception.Message)
+    }
+}
 if ((Test-Path -LiteralPath $DataDir -PathType Container) -and
     $null -eq (Get-ChildItem -LiteralPath $DataDir -Force | Select-Object -First 1)) {
     [IO.Directory]::Delete($DataDir, $false)

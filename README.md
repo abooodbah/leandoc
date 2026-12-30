@@ -193,7 +193,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\installer\install.ps1
 
 It copies LeanDoc to `%LOCALAPPDATA%\Programs\LeanDoc`. Uninstalling removes
 LeanDoc's files, its Start menu and Open With entries, its WebView2 data folder
-under `%LOCALAPPDATA%\LeanDoc`, and restores any default it set. Uninstall in
+and reading positions under `%LOCALAPPDATA%\LeanDoc`, and restores any default it set. Uninstall in
 Settings or with:
 
 ```powershell
@@ -450,6 +450,19 @@ dismissed, in `HKCU\Software\LeanDoc` on Windows,
 `$XDG_CONFIG_HOME/leandoc/settings.ini` on Linux, and the app's defaults on
 macOS. Windows also keeps a WebView2 profile folder under
 `%LOCALAPPDATA%\LeanDoc`.
+
+LeanDoc remembers where you stopped in each document, on your computer only,
+and opens the document there again. The file is
+`%LOCALAPPDATA%\LeanDoc\places.txt` on Windows,
+`$XDG_STATE_HOME/leandoc/places.txt` on Linux (usually
+`~/.local/state/leandoc`), and
+`~/Library/Application Support/LeanDoc/places.txt` on macOS. It holds the last
+1,000 documents. A document is a hash of its part list and a hash of its path,
+and a place is a paragraph number, a character number and a short hash of that
+paragraph. No name, path or text is in it. The hashes have no secret in them:
+someone who has both this file and a copy of a document can tell that the
+document was read. **Forget all reading positions** in Settings removes the
+file.
 
 The page is drawn by the system web runtime: WebView2 on Windows, WebKitGTK
 on Linux, and WKWebView on macOS. That runtime belongs to the operating system

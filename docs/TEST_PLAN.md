@@ -46,6 +46,7 @@ session, and the Windows and macOS subsets run in CI.
 | U-13 | Everyone | Click links of each kind in a document | https and mailto open in the system handler only after a click; others are inert |
 | U-14 | Everyone | Copy a selection and copy all text | clipboard holds the expected text, without headers and footers |
 | U-15 | Everyone | Delete or rename an open file, then switch back to its tab | clear message, other tabs unaffected |
+| U-16 | Everyone | Scroll a document, end LeanDoc without closing it, open the document again; do it at the end of 300 pages and in the other view; forget all places | same place each time, no page shown before it; the file of places holds no name; after forgetting, the document opens at its top |
 
 ## 2. UI testing
 

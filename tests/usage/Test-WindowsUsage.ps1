@@ -18,6 +18,9 @@ param(
 #   U-08  the other kinds: OpenDocument text (.odt) renders (exit 0); .doc,
 #         encrypted, .rtf, a renamed .xlsx, an empty ZIP, and text named
 #         .docx exit 1 within 20 s, the fallback page instead of a crash.
+#   U-16  a document scrolled, killed and opened again shows the same place
+#         (reopen-windows.mjs, which drives the page through WebView2's
+#         debugging port).
 # Writes usage-windows.json and usage-windows.md; exits 1 on a failure.
 
 Set-StrictMode -Version Latest
@@ -136,6 +139,11 @@ foreach ($group in @(@{ Id = 'U-07'; Task = 'Open each security fixture'; Folder
     Add-Result $group.Id $group.Task ($failed.Count -eq 0 -and $rows.Count -gt 0) `
         ($(if ($failed.Count) { 'problems: ' + ($failed -join '; ') + '; ' } else { '' }) + ($rows -join ', '))
 }
+
+# U-16 -----------------------------------------------------------------------
+[void](Wait-WebView2Idle -TimeoutSeconds 30)
+$reopen = @(& node (Join-Path $PSScriptRoot 'reopen-windows.mjs') $ExePath 2>&1 | ForEach-Object { [string]$_ })
+Add-Result 'U-16' 'Reopen a document where it was left' ($LASTEXITCODE -eq 0) ($reopen -join ' ')
 
 $results | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $out 'usage-windows.json') -Encoding utf8
 $lines = @('| ID | Task | Result | Detail |', '| --- | --- | --- | --- |')

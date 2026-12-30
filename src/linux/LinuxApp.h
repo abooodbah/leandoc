@@ -17,6 +17,7 @@
 #include "TestHooks.h"
 #include "core/DocCore.h"
 #include "core/InterfaceText.h"
+#include "core/Places.h"
 #include "core/ReaderSettings.h"
 #include "core/FirstRun.h"
 #include "core/UpdateCheck.h"
@@ -71,6 +72,8 @@ private:
         // Set when the web process kept stopping while this tab was shown;
         // the tab then shows an error page until the user reloads it.
         bool rendererStopped = false;
+        // By which its reading place is kept (core/Places.h).
+        places::Keys placeKeys;
     };
 
     struct OpenedDocument {
@@ -297,6 +300,8 @@ private:
     settings::Language language_ = settings::Language::System;
     std::string systemLanguage_;
     std::vector<std::string> recent_;
+    // Where the user stopped in each document.
+    places::File places_;
     EditorChoice editor_;
     settings::WebEditor webEditor_ = settings::WebEditor::Word;
 

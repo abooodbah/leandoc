@@ -230,6 +230,23 @@ void WriteStandardError(const std::string& line) {
     WriteFile(output, line.data(), static_cast<DWORD>(line.size()), &written, nullptr);
 }
 
+// %LOCALAPPDATA%\LeanDoc\places.txt. A test run never reads or writes the
+// user's own: it keeps places in %LEANDOC_TEST_DATA_DIR% or not at all.
+places::File PlacesFile(bool testRun) {
+    const std::wstring folder = testRun ? EnvironmentValue(L"LEANDOC_TEST_DATA_DIR") : LocalAppDataDirectory();
+    if (folder.empty()) {
+        return places::File();
+    }
+    const std::filesystem::path path(folder);
+    return places::File((testRun ? path : path / L"LeanDoc") / L"places.txt");
+}
+
+// Windows tells file names apart without their case.
+std::string PathKey(std::wstring path) {
+    CharLowerBuffW(path.data(), static_cast<DWORD>(path.size()));
+    return places::HashText(WideToUtf8(path));
+}
+
 }  // namespace
 
 LeanDocApp::LeanDocApp(LaunchOptions options)
@@ -242,6 +259,7 @@ LeanDocApp::LeanDocApp(LaunchOptions options)
     const bool testHook = TimingEnabled() || exitAfterRenderMs_.has_value() || options.testHook;
     updateRules_ = update::RulesForLaunch(smokeTest_, testHook, updateEndpoint_.has_value(),
                                           options.updateStore.has_value());
+    places_ = PlacesFile(smokeTest_ || testHook);
     if (options.updateStore) {
         updateStoreKey_ = std::wstring(kUpdateTestStoreRoot) + L"\\" + Utf8ToWide(*options.updateStore);
     }
@@ -987,8 +1005,10 @@ void LeanDocApp::ShowActiveTab(bool automaticReload) {
         package_ = std::move(result.sanitizedPackage);
         packageTab_ = tab->id;
         packageGeneration_ = tab->generation;
+        tab->placeKeys = {result.contentKey, PathKey(tab->path)};
         json += "{\"type\":\"document\",\"tab\":";
     } else {
+        tab->placeKeys = {};
         json += "{\"type\":\"fallback\",\"tab\":";
     }
     json += std::to_string(tab->id);
@@ -1004,6 +1024,11 @@ void LeanDocApp::ShowActiveTab(bool automaticReload) {
         json += kPackagePrefix;
         json += std::to_string(tab->id) + "/" + std::to_string(tab->generation);
         json += "/document.docx\"";
+        const auto found = places_.Find(tab->placeKeys);
+        if (found) {
+            TraceTiming("place-found", std::string("match=") + places::MatchName(found->match));
+        }
+        json += places::MessageMembers(found);
     }
     json += ",\"report\":";
     json += report;
@@ -1208,7 +1233,7 @@ void LeanDocApp::SendHost() {
     core::AppendJsonString(json, editor_.label);
     json += "\"},\"webEditor\":\"";
     json += settings::WebEditorName(webEditor_);
-    json += "\",\"tabs\":true,\"language\":\"";
+    json += "\",\"tabs\":true,\"places\":true,\"language\":\"";
     json += settings::LanguageName(language_);
     json += "\",\"systemLanguage\":\"";
     core::AppendJsonString(json, systemLanguage_);
@@ -1387,6 +1412,15 @@ void LeanDocApp::HandleWebMessage(ICoreWebView2WebMessageReceivedEventArgs* argu
             view_ = *view;
             SaveSettings();
         }
+    } else if (*type == "place") {
+        const auto place = host_json::GetString(*message, "place");
+        const Tab* tab = FindTab(host_json::GetUnsigned(*message, "tab").value_or(0));
+        // One for an older generation is for a file that changed since.
+        if (place && tab != nullptr && host_json::GetUnsigned(*message, "generation") == tab->generation) {
+            places_.Remember(tab->placeKeys, *place, static_cast<std::uint64_t>(std::time(nullptr)));
+        }
+    } else if (*type == "clearPlaces") {
+        PostJson(std::string("{\"type\":\"placesCleared\",\"ok\":") + (places_.Clear() ? "true" : "false") + "}");
     } else if (*type == "selectTab") {
         const auto id = host_json::GetUnsigned(*message, "id");
         if (id && *id != activeTab_) {

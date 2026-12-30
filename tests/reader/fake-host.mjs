@@ -211,6 +211,10 @@ export class FakeHost {
       if (settings.updateCheck !== undefined) {
         hello.updateCheck = settings.updateCheck;
       }
+      // A host that keeps where a reader stopped (SPEC 5.4).
+      if (settings.places !== undefined) {
+        hello.places = settings.places;
+      }
       // A Windows host where LeanDoc is registered for Word documents.
       if (settings.defaultApp !== undefined) {
         hello.defaultApp = settings.defaultApp;
@@ -318,7 +322,7 @@ export class FakeHost {
   }
 
   // Sends a document message and resolves with the reader's rendered message.
-  async openDocument({ tab = 1, generation = 1, bytes, report, fileName = "document.docx", displayPath, delay = 0, wait = true }) {
+  async openDocument({ tab = 1, generation = 1, bytes, report, fileName = "document.docx", displayPath, place, placeMatch, delay = 0, wait = true }) {
     const packageUrl = this.addPackage(tab, generation, bytes, delay);
     const rendered = wait
       ? this.waitFor((message) =>
@@ -330,8 +334,9 @@ export class FakeHost {
       tab,
       generation,
       fileName,
-      displayPath: displayPath || `C:\\Users\\reader\\Documents\\${fileName}`,
+      displayPath: displayPath ?? `C:\\Users\\reader\\Documents\\${fileName}`,
       packageUrl,
+      ...(place === undefined ? {} : { place, placeMatch: placeMatch || "content" }),
       report
     });
     if (!wait) {

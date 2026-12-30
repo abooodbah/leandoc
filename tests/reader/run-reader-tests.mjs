@@ -157,8 +157,11 @@ async function inspect(host, expect) {
     for (const text of expectation.numbered || []) {
       const p = paragraphWith(text);
       const section = p && p.closest("section.docx");
-      result.numbered.push(!!p && /docx-num-/.test(p.className) &&
-        !section.classList.contains("ld-lazy") && getComputedStyle(p, "::before").content !== "none");
+      const list = p && /docx-num-[\w-]+-\d+/.exec(p.className);
+      // A lazy page is given the counters its lists start at.
+      const carried = !section?.classList.contains("ld-lazy") ||
+        p.closest("section.docx > *").style.counterReset.split(" ").includes(list?.[0]);
+      result.numbered.push(!!list && carried && getComputedStyle(p, "::before").content !== "none");
     }
     const aligned = (text, side) => {
       const p = paragraphWith(text);
@@ -2053,16 +2056,25 @@ describe("chrome interactions (VIEW-01)", () => {
     });
   });
 
-  test("reading position is kept by ratio across a view switch", async () => {
-    await withHost({}, async (host) => {
+  // The place itself, not its share of the height: the share put "Method" at
+  // the top of the reading view where the page view had "Results".
+  test("the place at the top of the window is kept across a view switch", async () => {
+    await withHost({ viewport: { width: 1280, height: 300 } }, async (host) => {
       await openFixture(host, "headings.docx");
       await host.page.$eval("#docScroller", (node) => {
         node.scrollTop = (node.scrollHeight - node.clientHeight) * 0.5;
       });
+      const top = () => host.page.evaluate(() => {
+        const edge = document.getElementById("docScroller").getBoundingClientRect().top;
+        const line = [...document.querySelectorAll("#docBody p.ld-p")].find((node) =>
+          node.textContent.trim() && node.getBoundingClientRect().top >= edge - 1.5);
+        return line.textContent;
+      });
+      const before = await top();
       await switchView(host, "reading");
-      const ratio = await host.page.$eval("#docScroller", (node) =>
-        node.scrollTop / (node.scrollHeight - node.clientHeight));
-      assert.ok(Math.abs(ratio - 0.5) < 0.05, `ratio ${ratio}`);
+      assert.equal(await top(), before);
+      await switchView(host, "page");
+      assert.equal(await top(), before);
     });
   });
 
@@ -2377,6 +2389,54 @@ describe("chrome interactions (VIEW-01)", () => {
     });
   });
 
+  // Every highlighted range costs time before every frame, so matches far from
+  // the window wait. None in the window may be without its highlight.
+  test("find highlights the matches near the window, in both views, scrolled and zoomed", async () => {
+    await withHost({}, async (host) => {
+      const { bytes, report } = await makeBigDocx(120);
+      await host.openDocument({ bytes, report });
+      const count = countFrom(await findCount(host, "survey"));
+      const missing = () => host.page.evaluate(() => new Promise((resolve) => {
+        requestAnimationFrame(() => {
+          const view = document.getElementById("docScroller").getBoundingClientRect();
+          const marked = new Set([...CSS.highlights.get("leandoc-find")].map((range) => range.startContainer.parentElement));
+          let seen = 0;
+          let without = 0;
+          document.querySelectorAll("#docBody article p").forEach((paragraph) => {
+            const box = paragraph.getBoundingClientRect();
+            if (box.bottom < view.top || box.top > view.bottom || !/survey/i.test(paragraph.textContent)) {
+              return;
+            }
+            seen += 1;
+            without += marked.has(paragraph) || [...paragraph.querySelectorAll("*")].some((node) => marked.has(node)) ? 0 : 1;
+          });
+          resolve({ seen, without, size: marked.size });
+        });
+      }));
+      const steps = [
+        ["at the first match", () => {}],
+        ["scrolled to the middle", () => { const node = document.getElementById("docScroller"); node.scrollTop = node.scrollHeight / 2; }],
+        ["zoomed out", () => { for (let step = 0; step < 6; step += 1) { document.getElementById("zoomOut").click(); } }],
+        ["at the end", () => { const node = document.getElementById("docScroller"); node.scrollTop = node.scrollHeight; }]
+      ];
+      for (const view of ["page", "reading"]) {
+        if (view === "reading") {
+          await switchView(host, "reading");
+        }
+        for (const [name, step] of steps) {
+          await host.page.evaluate(step);
+          await host.page.evaluate(() => new Promise((resolve) => { requestAnimationFrame(() => requestAnimationFrame(resolve)); }));
+          const { seen, without, size } = await missing();
+          assert.ok(seen > 0, `matches in the window ${name}, ${view}`);
+          assert.equal(without, 0, `matches in the window without a highlight ${name}, ${view}`);
+          if (name === "at the first match") {
+            assert.ok(size < count / 2, `${size} of ${count} highlighted ${name}, ${view}`);
+          }
+        }
+      }
+    });
+  });
+
   test("find falls back to marks without the Highlight API and counts the same", async () => {
     await withHost({}, async (host) => {
       await openFixture(host, "headings.docx");
@@ -2660,6 +2720,64 @@ describe("generations and scale", () => {
       await screenshot(host, "long-document");
     });
   });
+});
+
+describe("numbered lists on lazy pages", () => {
+  // content-visibility hides the counters of earlier pages from a page, so
+  // reader.js hands them on. The right numbers are the ones the same pages
+  // show without it.
+  const level = (index, format, text, start = 1) => `<w:lvl w:ilvl="${index}"><w:start w:val="${start}"/><w:numFmt w:val="${format}"/>` +
+    `<w:lvlText w:val="${text}"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="${720 * (index + 1)}" w:hanging="720"/></w:pPr></w:lvl>`;
+  const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
+  const numbering = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:numbering ${W}>` +
+    `<w:abstractNum w:abstractNumId="0">${level(0, "decimal", "%1.")}${level(1, "decimal", "%1.%2")}${level(2, "lowerRoman", "%1.%2.%3")}</w:abstractNum>` +
+    `<w:abstractNum w:abstractNumId="1">${level(0, "upperLetter", "%1)", 3)}</w:abstractNum>` +
+    `<w:abstractNum w:abstractNumId="2">${level(0, "bullet", "-")}</w:abstractNum>` +
+    [1, 2, 3].map((id) => `<w:num w:numId="${id}"><w:abstractNumId w:val="${id - 1}"/></w:num>`).join("") + "</w:numbering>";
+  const words = "river survey sample morning water bank current reading level station field note".split(" ");
+  // A list number on most paragraphs, with a level and a list that change on
+  // no regular beat, over `count` paragraphs of one to nine lines.
+  const makeLists = (count, breakEvery) => makeBodyDocx(Array.from({ length: count }, (_, index) => {
+    const list = index % 11 === 10 ? 0 : index % 7 === 3 ? 2 : index % 13 === 5 ? 3 : 1;
+    const depth = list === 1 ? [0, 1, 2, 2, 1, 2, 0, 2, 1][index % 9] : 0;
+    const text = Array.from({ length: 12 + (index * 17) % 110 }, (_, word) => words[(index + word * 5) % words.length]).join(" ");
+    return `<w:p>${list ? `<w:pPr><w:numPr><w:ilvl w:val="${depth}"/><w:numId w:val="${list}"/></w:numPr></w:pPr>` : ""}` +
+      `<w:r><w:t>Item ${index}. ${text}</w:t></w:r>${breakEvery && index % breakEvery === breakEvery - 1 ? '<w:r><w:br w:type="page"/></w:r>' : ""}</w:p>`;
+  }).join(""), { numbering });
+
+  // 60 paragraphs that the reader splits into pages itself, and a document
+  // long enough to be attached in batches.
+  for (const [name, count, breakEvery] of [["split by the reader", 60, 0], ["attached in batches", 340, 5]]) {
+    test(`each page starts its lists where the last one left them (${name})`, async () => {
+      const { bytes, report } = await makeLists(count, breakEvery);
+      await withHost({ viewport: { width: 900, height: 1300 } }, async (host) => {
+        const rendered = await host.openDocument({ bytes, report, fileName: "lists.docx" });
+        const pages = host.page.locator("#docBody section.docx");
+        assert.equal(await host.page.locator("#docBody section.docx.ld-lazy").count(), rendered.pages, "every page is lazy");
+        const picked = rendered.pages > 20 ? [0, 7, 8, 9, 30, 67] : Array.from({ length: rendered.pages }, (_, index) => index);
+        assert.ok(picked.length > 4);
+        const shots = async () => {
+          const images = [];
+          for (const index of picked) {
+            await pages.nth(index).evaluate((page) => page.scrollIntoView({ block: "center" }));
+            images.push((await pages.nth(index).screenshot()).toString("base64"));
+          }
+          return images;
+        };
+        const lazy = await shots();
+        await host.page.evaluate(() => {
+          document.querySelectorAll("#docBody section.docx").forEach((page) => {
+            page.classList.remove("ld-lazy");
+            Array.from(page.children).forEach((part) => { part.style.counterReset = ""; });
+          });
+        });
+        const plain = await shots();
+        assert.equal(new Set(plain).size, picked.length, "the pages differ from each other");
+        picked.forEach((index, at) => assert.ok(lazy[at] === plain[at], `page ${index + 1} shows the numbers it has without lazy layout`));
+        await screenshot(host, `lists-${rendered.pages}`);
+      });
+    });
+  }
 });
 
 describe("page view lays out documents that carry no page breaks", () => {

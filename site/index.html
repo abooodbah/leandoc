@@ -395,7 +395,7 @@
           <div class="installer-note">
             <p class="winget-label">Optional Windows installer</p>
             <p>It adds LeanDoc to Open With and to Default Apps for <code>.docx</code>, <code>.dotx</code>, <code>.docm</code>, <code>.dotm</code>, <code>.doc</code>, <code>.rtf</code>, and <code>.odt</code>. LeanDoc shows the first four as pages and <code>.odt</code> in the reading view; <code>.doc</code> and <code>.rtf</code> open to a page with the button to your editor. It makes LeanDoc the default only for a type that has no default app yet. It never changes a default you or your organisation already chose.</p>
-            <p>Uninstalling removes LeanDoc's files, its Start menu and Open With entries, its WebView2 data folder under <code>%LOCALAPPDATA%\LeanDoc</code>, and restores any default it set.</p>
+            <p>Uninstalling removes LeanDoc's files, its Start menu and Open With entries, its WebView2 data folder and reading positions under <code>%LOCALAPPDATA%\LeanDoc</code>, and restores any default it set.</p>
           </div>
           <div class="install-side">
             <div class="winget-note">
@@ -475,7 +475,7 @@ scoop install lean/leandoc</code></pre>
           </div>
           <div class="faq-item">
             <h3>Does LeanDoc collect data?</h3>
-            <p>No. It has no telemetry or account. Its own code makes no network request unless you turn on the update check in Settings; then it asks GitHub once a day at most for the number of the latest release and sends nothing about you or your documents; GitHub sees the IP address the request comes from. The Microsoft Store edition has no update check. The system web runtime that draws the page may contact its vendor on its own.</p>
+            <p>No. It has no telemetry or account. It remembers where you stopped in each document on your computer only, without its name or text, and Settings can forget it. Its own code makes no network request unless you turn on the update check in Settings; then it asks GitHub once a day at most for the number of the latest release and sends nothing about you or your documents; GitHub sees the IP address the request comes from. The Microsoft Store edition has no update check. The system web runtime that draws the page may contact its vendor on its own.</p>
           </div>
         </div>
       </div>
@@ -542,6 +542,11 @@ scoop install lean/leandoc</code></pre>
           <h2 id="privacy-policy-heading">Privacy policy</h2>
           <p>
             This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
+          </p>
+          <p>
+            LeanDoc remembers where you stopped in each document on your
+            computer only, as hashes and numbers without the document's name
+            or text. You can remove this in Settings.
           </p>
           <p>
             LeanDoc's own code makes no network requests, except the update

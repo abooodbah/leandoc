@@ -446,6 +446,7 @@ static BOOL LDIsAllowedMenuItem(NSMenuItem *item) {
         @"editor" : @{@"kind" : editor.kind, @"label" : editor.label},
         @"webEditor" : LDEditor.webEditorName,
         @"tabs" : @NO,
+        @"places" : @YES,
         @"language" : @(leandoc::settings::LanguageName(LDLanguageSetting())),
         @"systemLanguage" : LDSystemLanguage(),
         @"updateCheck" : @{@"available" : @YES, @"enabled" : @(Delegate().updateCheckEnabled)},
@@ -624,6 +625,15 @@ static BOOL LDIsAllowedMenuItem(NSMenuItem *item) {
         if ([view isEqualToString:@"page"] || [view isEqualToString:@"reading"]) {
             [NSUserDefaults.standardUserDefaults setObject:view forKey:LDViewKey];
         }
+    } else if ([type isEqualToString:@"place"]) {
+        NSString *place = StringValue(body, @"place");
+        NSNumber *tab = UnsignedValue(body, @"tab");
+        NSNumber *generation = UnsignedValue(body, @"generation");
+        if (place != nil && generation != nil && tab.unsignedIntegerValue == self.leanDocDocument.tabId) {
+            [self.leanDocDocument rememberPlace:place generation:generation.unsignedIntegerValue];
+        }
+    } else if ([type isEqualToString:@"clearPlaces"]) {
+        [self deliver:@{@"type" : @"placesCleared", @"ok" : @([LDDocument forgetPlaces])}];
     } else if ([type isEqualToString:@"setUpdateCheck"]) {
         id enabled = body[@"enabled"];
         if (enabled == (__bridge id)kCFBooleanTrue || enabled == (__bridge id)kCFBooleanFalse) {
