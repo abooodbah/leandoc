@@ -2053,16 +2053,25 @@ describe("chrome interactions (VIEW-01)", () => {
     });
   });
 
-  test("reading position is kept by ratio across a view switch", async () => {
-    await withHost({}, async (host) => {
+  // The place itself, not its share of the height: the share put "Method" at
+  // the top of the reading view where the page view had "Results".
+  test("the place at the top of the window is kept across a view switch", async () => {
+    await withHost({ viewport: { width: 1280, height: 300 } }, async (host) => {
       await openFixture(host, "headings.docx");
       await host.page.$eval("#docScroller", (node) => {
         node.scrollTop = (node.scrollHeight - node.clientHeight) * 0.5;
       });
+      const top = () => host.page.evaluate(() => {
+        const edge = document.getElementById("docScroller").getBoundingClientRect().top;
+        const line = [...document.querySelectorAll("#docBody p.ld-p")].find((node) =>
+          node.textContent.trim() && node.getBoundingClientRect().top >= edge - 1.5);
+        return line.textContent;
+      });
+      const before = await top();
       await switchView(host, "reading");
-      const ratio = await host.page.$eval("#docScroller", (node) =>
-        node.scrollTop / (node.scrollHeight - node.clientHeight));
-      assert.ok(Math.abs(ratio - 0.5) < 0.05, `ratio ${ratio}`);
+      assert.equal(await top(), before);
+      await switchView(host, "page");
+      assert.equal(await top(), before);
     });
   });
 

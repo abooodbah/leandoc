@@ -9,6 +9,9 @@
 #   U-08  the other kinds: OpenDocument text (.odt) renders (exit 0); .doc,
 #         encrypted, .rtf, a renamed .xlsx, an empty ZIP, and text named
 #         .docx exit 1, the fallback.
+#   U-16  a document with a saved place is opened with it, and one whose file
+#         was edited is found by its path (--trace-timing reports
+#         `place-found`). Scrolling itself needs a hand on the trackpad.
 #   bash tests/usage/test-macos-usage.sh build/macos/.../LeanDoc.app [OUT]
 set -uo pipefail
 
@@ -51,6 +54,27 @@ else
   record U-01 "Open a document from the command line" fail "exit $status; $(tail -3 "$log" | tr '\n' ' ')"
 fi
 rm -f "$log"
+
+# U-16
+work=$(mktemp -d)
+work=$(cd "$work" && pwd -P)
+cp tests/hosts/fixtures/smoke.docx "$work/report.docx"
+found_line() {
+  LEANDOC_TEST_DATA_DIR="$work" run_with_timeout 30 "$binary" --trace-timing --exit-after-render=500 -- "$work/report.docx" 2>&1 |
+    grep '^LEANDOC_TIMING place-found ' | head -1 | sed 's/.*match=/match=/'
+}
+python3 tests/usage/seed_place.py "$work/places.txt" "$work/report.docx"
+by_content=$(found_line)
+python3 tests/usage/seed_place.py "$work/places.txt" "$work/report.docx" --edited
+by_path=$(found_line)
+rm "$work/places.txt"
+none=$(found_line)
+if [[ $by_content == match=content && $by_path == match=path && -z $none ]]; then
+  record U-16 "Reopen a document where it was left" pass "found by content, by path, and none without a file"
+else
+  record U-16 "Reopen a document where it was left" fail "content: '$by_content', path: '$by_path', none: '$none'"
+fi
+rm -rf "$work"
 
 # U-07 and U-08: expected.json says which fixtures the core accepts.
 for group in security kinds; do
