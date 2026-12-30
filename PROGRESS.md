@@ -1,6 +1,23 @@
 # Progress
 
-Updated: 2026-11-14
+Updated: 2026-12-30
+
+## Reopening a document where the reader stopped (after 0.7.1)
+
+- The rules are in docs/SPEC.md, section 5.4: a place is a paragraph and a
+  character, kept under hashes in `places.txt`, apart from the recent files.
+- Tests came first (`tests/reader/places.test.mjs`, `leandoc-places`, U-16).
+- `tests/perf/compare_builds.py` and the `compare-builds` job time two builds
+  in turns on one machine. Against 0.7.1, feature included (medians, CI run
+  52738735270): the 300-page report renders in 868 ms instead of 974 on
+  Windows and 1,114 instead of 1,194 on Linux; its private memory is 169.5 MiB
+  instead of 184.4 on Windows and 205.9 instead of 212.7 on Linux; find in it
+  takes 42 ms instead of 146 on Linux. The 3-page report renders in 624 ms
+  instead of 668 on Linux; on Windows it did not change beyond the noise.
+- The macOS runner is too uneven for these times (1 to 4 s for one build), so
+  nothing is claimed there.
+- LeanDoc for Android takes these files from a commit until the next release
+  is tagged; then pin the tag.
 
 ## LeanDoc 0.2.0: plan
 
