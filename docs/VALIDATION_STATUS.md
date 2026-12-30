@@ -5,7 +5,7 @@
 [execution plan](EXECUTION_PLAN.md)) and published from `main`; the Linux
 session, GitHub Actions runners for Windows, macOS, and Linux, and the reader
 in headless Chromium<br>
-**Current public release:** LeanDoc 0.7.1
+**Current public release:** LeanDoc 0.8.0
 
 This page records the result of every ID in the [test plan](TEST_PLAN.md),
 with the evidence rules of [ACCEPTANCE.md](ACCEPTANCE.md). The defects found
@@ -13,6 +13,29 @@ and how each was fixed are in the [test report](TEST_REPORT.md). Every
 figure below is a test-gate figure from a cloud session or a CI runner. None
 of them is a product claim: published figures come only from the owner's
 laptop run of `tests/owner/`.
+
+## v0.8.0 publication
+
+LeanDoc 0.8.0, a minor release, is published on
+[GitHub Releases](https://github.com/abooodbah/leandoc/releases/tag/v0.8.0).
+It adds reading positions and the speed changes of #107. The tag `v0.8.0` is on
+`8abafa13303fa861e826f8ba64f1994eab0c4f0e`, the merge commit of #108.
+Tag build [run 52843490720](https://github.com/abooodbah/leandoc/actions/runs/52843490720)
+published the release.
+`gh attestation verify <file> --repo abooodbah/leandoc` succeeded for all
+four files below.
+
+| Asset | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `LeanDoc-v0.8.0-windows-x64.zip` | 1,266,683 | `ea37b77a828e77a72fe2ce314473b09ad646a56859697731d909e6ba65ae3718` |
+| `LeanDoc-v0.8.0-linux-x86_64.deb` | 757,288 | `f04c0fae901fed01f53951d3d4301c65d11f76099ff9f50c6b4a250dffdec109` |
+| `LeanDoc-v0.8.0-linux-x86_64.AppImage` | 1,681,912 | `26b32ff7a3439ff36b17aac489703da5e078dd3efa2418e0d6c03bc3912508d9` |
+| `LeanDoc-v0.8.0-macos-universal-preview.zip` | 1,089,997 | `6887a0d55db750e4cd3487a54af64ec9ead4cd04ff5ba5f8baf2694b75806e3d` |
+
+| Check | Result |
+| --- | --- |
+| Pull requests in 0.8.0 | #105, #106 (site), #107 (reading positions and speed), #108 (version bump) |
+| Distribution | Scoop and Homebrew moved to 0.8.0, Chocolatey 0.8.0 was pushed (in moderation) and winget pull request microsoft/winget-pkgs#522476 was opened on 2026-12-30. The Store submission follows. |
 
 ## v0.7.1 publication
 

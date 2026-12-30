@@ -546,7 +546,10 @@ The 0.7.0 release files are 1,206,286 bytes (Windows ZIP), 780,892 bytes
 ZIP), as the GitHub release lists them on 2026-12-21. The 0.7.1 release files
 are 1,208,656 bytes (Windows ZIP), 732,412 bytes (Linux `.deb`), 1,657,336 bytes
 (Linux AppImage), and 1,061,253 bytes (macOS ZIP), as the GitHub release lists
-them on 2026-12-23. Unpacked sizes have not been measured again.
+them on 2026-12-23. The 0.8.0 release files are 1,266,683 bytes (Windows ZIP),
+757,288 bytes (Linux `.deb`), 1,681,912 bytes (Linux AppImage), and
+1,089,997 bytes (macOS ZIP), as the GitHub release lists them on 2026-12-30.
+Unpacked sizes have not been measured again.
 
 Measured figures will be added after a run on a reference Windows machine; the method is in [tests/owner/README.md](tests/owner/README.md).
 
