@@ -936,7 +936,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential cmake dbus-x11 libgtk-4-dev libwebkitgtk-6.0-dev ninja-build \
+            build-essential cmake dbus-x11 imagemagick libgtk-4-dev libwebkitgtk-6.0-dev ninja-build \
             pkg-config xvfb xdotool
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           for tree in . base; do
@@ -964,6 +964,19 @@ jobs:
             (cd "$tree" && npm ci --ignore-scripts --no-audit --no-fund &&
               cmake -S . -B build/macos -G Xcode -DBUILD_TESTING=OFF &&
               cmake --build build/macos --config Release)
+          done
+
+      # Also written to the log as base64: "SHOT <file>" before each picture.
+      - name: Take pictures of a document opened again (Linux)
+        if: matrix.system == 'Linux'
+        shell: bash
+        run: |
+          bash tests/usage/run-linux.sh python3 tests/usage/reopen_shots.py \
+            --before base/build/t --after build/t --out artifacts/compare/reopen
+          for shot in artifacts/compare/reopen/*.png; do
+            echo "SHOT $(basename "$shot") $(sha256sum "$shot" | cut -d' ' -f1)"
+            base64 -w 4000 "$shot"
+            echo "SHOT end"
           done
 
       - name: Compare them
@@ -997,6 +1010,7 @@ jobs:
             compare-refs.txt
             artifacts/compare/*.json
             artifacts/compare/*.md
+            artifacts/compare/reopen/*.png
           retention-days: 30
 
   release-engineering:
