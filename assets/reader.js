@@ -7058,6 +7058,9 @@
       case "update":
         receiveUpdate(data);
         break;
+      case "savePlace":
+        flushPlace();
+        break;
       case "placesCleared":
         receivePlacesCleared(data);
         break;

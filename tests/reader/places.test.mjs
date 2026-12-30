@@ -130,6 +130,23 @@ test("scrolling saves a place, once it stops, and nothing readable", async () =>
   });
 });
 
+test("a host about to be stopped asks for the place before the scrolling has settled", async () => {
+  const { bytes, report } = await makeStory(story(0, 60));
+  await withHost({}, async (host) => {
+    await host.openDocument({ bytes, report });
+    await host.send({ type: "savePlace" });
+    assert.deepEqual(host.ofType("place"), [], "nothing to save before the reader scrolls");
+    await host.page.$eval("#docScroller", (node) => { node.scrollTop = 2000; });
+    await host.page.evaluate(() => new Promise(requestAnimationFrame));
+    await host.send({ type: "savePlace" });
+    await pause(50);
+    assert.equal(host.ofType("place").length, 1);
+    assert.match(host.ofType("place")[0].place, /^v1;[1-9]\d*;\d+;[0-9a-f]{8}$/);
+    await pause(700);
+    assert.equal(host.ofType("place").length, 1, "and not again when the pause is over");
+  });
+});
+
 test("a host that keeps no places gets none, and no setting", async () => {
   const { bytes, report } = await makeStory(story(0, 40));
   await withHost({ places: undefined }, async (host) => {
@@ -399,7 +416,7 @@ test("the reader can forget every place", async () => {
     await host.page.$eval("#docScroller", (node) => { node.scrollTop = 1500; });
     await host.page.click("#settingsButton");
     assert.equal(await host.page.isVisible("#settingsPlaces"), true);
-    assert.match(await host.page.textContent("#settingsPlacesNote"), /on this computer only/);
+    assert.match(await host.page.textContent("#settingsPlacesNote"), /on this device only/);
     const cleared = host.waitFor((message) => message.type === "clearPlaces");
     await host.page.click("#settingsPlacesClear");
     await cleared;

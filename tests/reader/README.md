@@ -163,7 +163,8 @@ posting `setView`; and `pageColor`: `paper` or `theme`), `tabs`, `document`
 (`report.outline[].paragraph`, also read as `paragraphIndex`), `fallback`,
 `empty` (`recent`), `status`. A host that keeps reading places (SPEC 5.4) sends
 `places`: true with `host`, `place` and `placeMatch` with a `document` it has
-one for, and `placesCleared` (`ok`) once it forgot them.
+one for, `placesCleared` (`ok`) once it forgot them, and may ask
+for a place not yet saved with `savePlace`.
 
 Reader to host: `ready`, `open`, `openRecent` {`path`, `id` when the host gave one}, `clearRecent`,
 `openInEditor` {`tab`}, `link` {`href`} (only `http:`, `https:`, `mailto:`),

@@ -253,6 +253,7 @@ Host to reader:
 | `empty` | `recent` [{`path`, `name`, optional opaque `id`}] |
 | `status` | `message`, `tone` (`info`, `warning`, `error`) |
 | `placesCleared` | `ok` (bool) |
+| `savePlace` | none. A host that may be stopped soon asks for a place not yet saved (Android, on pause) |
 
 Reader to host: `ready`, `open`, `openRecent` {`path`, `id` when the host gave one}, `clearRecent`,
 `openInEditor` {`tab`}, `link` {`href`}, `setTheme` {`theme`}, `setView`
