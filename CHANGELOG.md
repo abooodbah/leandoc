@@ -5,6 +5,8 @@ versioning.
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-30
+
 ### Added
 
 - LeanDoc opens a document where you stopped reading it, in the page view and
