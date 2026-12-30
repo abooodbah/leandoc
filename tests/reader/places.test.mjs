@@ -166,6 +166,20 @@ test("opening saves nothing, also after another document or when nothing moved",
     await host.openDocument({ ...second, tab: 3, place: "v1;30;0;00000000", placeMatch: "content" });
     await pause(700);
     assert.equal(host.ofType("place").length, count, "nor is the place it was opened at");
+    // On a slow device the window's way to the top is heard while a long
+    // document is still being put in, before its place is shown.
+    await scrollTo(host, 2500);
+    const before = host.ofType("place").length;
+    await host.page.evaluate(() => {
+      const scroller = document.getElementById("docScroller");
+      new MutationObserver((_records, observer) => {
+        observer.disconnect();
+        scroller.dispatchEvent(new Event("scroll"));
+      }).observe(document.getElementById("docBody"), { childList: true });
+    });
+    await host.openDocument({ ...await makeBigDocx(80), tab: 4, place: "v1;400;0;00000000", placeMatch: "content" });
+    await pause(900);
+    assert.deepEqual(host.ofType("place").slice(before), [], "nor is that of a long document");
   });
 });
 
