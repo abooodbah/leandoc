@@ -5,8 +5,11 @@
 //
 // WebView2 reads WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS itself, so LeanDoc
 // needs no hook for this: the test asks for a debugging port and drives the
-// page through it. LEANDOC_BROWSER_PROFILE=plain (a measuring switch) keeps
-// LeanDoc's own arguments from taking its place.
+// page through it. It does not read the variable in a process with
+// administrator rights, such as every one on a CI runner; there the test sets
+// WebView2's policy for LeanDoc.exe while it runs, and removes it after.
+// LEANDOC_BROWSER_PROFILE=plain (a measuring switch) keeps LeanDoc's own
+// arguments from taking its place.
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -16,6 +19,7 @@ import { chromium } from "playwright-core";
 import { makeBigDocx } from "../reader/make-big-docx.mjs";
 
 const PORT = 9377;
+const POLICY = "HKLM\\SOFTWARE\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments";
 const program = path.resolve(process.argv[2]);
 const work = mkdtempSync(path.join(os.tmpdir(), "leandoc-u16-"));
 const report = path.join(work, "a name to keep private.docx");
@@ -65,7 +69,16 @@ const topText = (page) => page.evaluate(() => {
     node.textContent.trim() && node.getBoundingClientRect().bottom > top + 1).textContent.slice(0, 40);
 });
 
+const policy = (...change) => {
+  try {
+    execFileSync("reg", change, { stdio: "ignore" });
+  } catch {
+    // Without administrator rights the variable above does it.
+  }
+};
+
 try {
+  policy("add", POLICY, "/v", path.basename(program), "/t", "REG_SZ", "/d", `--remote-debugging-port=${PORT}`, "/f");
   let left = "";
   await withLeanDoc(async (page) => {
     await page.focus("#docScroller");
@@ -85,5 +98,6 @@ try {
   assert.equal(existsSync(places), false, "forgetting the places removes the file");
   console.log(`left and reopened at '${left}'`);
 } finally {
+  policy("delete", POLICY, "/v", path.basename(program), "/f");
   rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
 }
