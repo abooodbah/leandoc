@@ -3,6 +3,7 @@
 #include "core/InterfaceText.h"
 #include "core/ReaderSettings.h"
 #include "core/FirstRun.h"
+#include "core/Places.h"
 #include "core/UpdateCheck.h"
 
 #include <windows.h>
@@ -81,6 +82,8 @@ private:
         FileStamp pending;
         ULONGLONG pendingSince = 0;
         bool missingReported = false;
+        // By which its reading place is kept (core/Places.h).
+        places::Keys placeKeys;
     };
 
     static constexpr UINT_PTR kFilePollTimer = 1;
@@ -228,6 +231,8 @@ private:
     settings::Language language_ = settings::Language::System;
     std::string systemLanguage_;
     std::vector<std::wstring> recent_;
+    // Where the user stopped in each document.
+    places::File places_;
     EditorChoice editor_;
     settings::WebEditor webEditor_ = settings::WebEditor::Word;
 

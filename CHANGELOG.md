@@ -5,6 +5,26 @@ versioning.
 
 ## [Unreleased]
 
+### Added
+
+- LeanDoc opens a document where you stopped reading it, in the page view and
+  the reading view, also after a restart or when the file was edited or moved
+  since. It remembers the last 1,000 documents on your computer only, without
+  their names or text. **Forget all reading positions** in Settings removes
+  them.
+
+### Changed
+
+- Switching between the page view and the reading view, reloading, and going
+  back to a tab keep the line at the top of the window. Before, they kept the
+  share of the document's height, which could be another section.
+
+### Fixed
+
+- Switching back to the page view from the middle of a document without saved
+  page breaks could put the text of several pages on one page and hide most of
+  it.
+
 ## [0.7.1] - 2026-12-23
 
 ### Changed

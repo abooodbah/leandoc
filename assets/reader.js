@@ -65,6 +65,8 @@
     settingsDefaultApp: document.getElementById("settingsDefaultApp"),
     settingsDefaultAppButton: document.getElementById("settingsDefaultAppButton"),
     settingsClose: document.getElementById("settingsClose"),
+    settingsPlaces: document.getElementById("settingsPlaces"),
+    settingsPlacesClear: document.getElementById("settingsPlacesClear"),
     settingsPanel: document.getElementById("settingsPanel"),
     settingsZoomFit: document.getElementById("settingsZoomFit"),
     settingsZoomIn: document.getElementById("settingsZoomIn"),
@@ -532,6 +534,8 @@
     hostEditorName = typeof editor.label === "string" ? editor.label : "";
     host.editorLabel = Wording.editorActionLabel(hostEditorName, language);
     host.tabs = data.tabs === true;
+    hostKeepsPlaces = data.places === true;
+    elements.settingsPlaces.hidden = !hostKeepsPlaces;
     // A host that saves the web editor sends the setting; an older one sends
     // none and the page offers no choice that could not be saved.
     elements.settingsWebEditor.hidden = typeof data.webEditor !== "string";
@@ -641,11 +645,373 @@
     scroller.scrollTop = Math.max(0, available * (ratio || 0));
   }
 
+  // Reading places (SPEC 5.4)
+  //
+  // A place is a paragraph, by the core's index, and a character in it: the
+  // start of the first whole line in the window. Both views and every window
+  // size have that character, and pages laid out late do not move it, which
+  // a height in pixels or a share of the document's height would not survive.
+  // The host keeps the place of a file that is closed ("place" messages); the
+  // page itself keeps those of its tabs, with the pixels the line sat below
+  // the window's top.
+  var PLACE = /^v1;(\d{1,8});(\d{1,8});([0-9a-f]{8})$/;
+  var PLACE_PAUSE_MS = 400;
+  var hostKeepsPlaces = false;
+  var placeTimer = 0;
+  // The position the render in progress goes to.
+  var pendingPosition = null;
+  // The position shown last by a render. While it is `active` the page
+  // returns to it whenever the layout around it changes; the first input or
+  // scroll of the reader's own ends that. Until the page is scrolled it is
+  // still the current position, so switching views back and forth does not
+  // creep from line start to line start.
+  var held = null;
+  var heldObserver = null;
+
+  // FNV-1a over a paragraph's text, to find it again in an edited file.
+  function placeHash(text) {
+    var hash = 0x811c9dc5;
+    for (var index = 0; index < text.length; index += 1) {
+      hash = Math.imul(hash ^ text.charCodeAt(index), 0x01000193);
+    }
+    return ("0000000" + (hash >>> 0).toString(16)).slice(-8);
+  }
+
+  // A host's place text as a position, or null when it is not one.
+  function hostPosition(place, match) {
+    var fields = PLACE.exec(String(place || ""));
+    if (!fields) {
+      return null;
+    }
+    return {
+      place: { index: Number(fields[1]), offset: Number(fields[2]), hash: fields[3] },
+      match: match === "content" || match === "path" ? match : "name"
+    };
+  }
+
+  function placeText(place) {
+    return "v1;" + place.index + ";" + place.offset + ";" + place.hash;
+  }
+
+  function paragraphIndex(paragraph) {
+    var match = /(?:^|\s)ld-pi-(\d+)(?:\s|$)/.exec(paragraph.className);
+    return match ? Number(match[1]) : -1;
+  }
+
+  // A paragraph split over pages, in order: every part has its index. A
+  // table's header row repeated on later pages is not the paragraph.
+  function paragraphParts(index) {
+    return Array.prototype.filter.call(elements.docBody.querySelectorAll("p.ld-pi-" + index), function (part) {
+      return !part.closest("[data-ld-repeated]");
+    });
+  }
+
+  function textNodes(paragraph) {
+    var walker = document.createTreeWalker(paragraph, NodeFilter.SHOW_TEXT);
+    var nodes = [];
+    while (walker.nextNode()) {
+      nodes.push(walker.currentNode);
+    }
+    return nodes;
+  }
+
+  function placeHashOf(parts) {
+    return placeHash(Fixups.normalizeText(parts.map(function (part) {
+      return part.textContent;
+    }).join("")));
+  }
+
+  // The box of the first drawn character at or after `offset`, or null.
+  function characterBox(nodes, offset) {
+    var range = document.createRange();
+    for (var index = 0; index < nodes.length; index += 1) {
+      var length = nodes[index].length;
+      for (; offset < length; offset += 1) {
+        range.setStart(nodes[index], offset);
+        range.setEnd(nodes[index], offset + 1);
+        var rects = range.getClientRects();
+        if (rects.length) {
+          return rects[0];
+        }
+      }
+      offset -= length;
+    }
+    return null;
+  }
+
+  // Engines from before CSS zoom was standardized give the boxes inside the
+  // zoomed pages in unzoomed pixels.
+  function boxScale() {
+    var wrapper = elements.docBody.querySelector(".docx-wrapper");
+    var inside = wrapper ? wrapper.getBoundingClientRect().height : 0;
+    var scale = inside > 0 && supportsZoom ? elements.docBody.getBoundingClientRect().height / inside : 1;
+    return Math.abs(scale - 1) < 0.02 ? 1 : scale;
+  }
+
+  // Where a place's line is, in window pixels, or null.
+  function placeTop(parts, offset) {
+    if (!parts.length) {
+      return null;
+    }
+    var box = null;
+    if (offset > 0) {
+      var nodes = [].concat.apply([], parts.map(textNodes));
+      var length = nodes.reduce(function (sum, node) { return sum + node.length; }, 0);
+      box = characterBox(nodes, Math.min(offset, Math.max(0, length - 1)));
+    }
+    return (box || parts[0].getBoundingClientRect()).top * boxScale();
+  }
+
+  // The first character of `part` whose line starts at or below `top`, or -1.
+  function firstCharacterBelow(part, top, scale) {
+    if (part.getBoundingClientRect().top * scale >= top) {
+      return 0;
+    }
+    var nodes = textNodes(part);
+    var low = 0;
+    var high = nodes.reduce(function (sum, node) { return sum + node.length; }, 0);
+    var length = high;
+    while (low < high) {
+      var middle = (low + high) >> 1;
+      var box = characterBox(nodes, middle);
+      if (box && box.top * scale < top) {
+        low = middle + 1;
+      } else {
+        high = middle;
+      }
+    }
+    return low < length && characterBox(nodes, low) ? low : -1;
+  }
+
+  // The place at the top of the window: { place, delta }, or null for a
+  // document without indexed paragraphs.
+  function placeInWindow() {
+    var scroller = elements.docScroller;
+    if (scroller.scrollTop <= 1) {
+      return { place: { index: 0, offset: 0, hash: "00000000" }, delta: 0 };
+    }
+    var top = scroller.getBoundingClientRect().top;
+    var scale = boxScale();
+    var pages = elements.docBody.querySelectorAll(".docx-wrapper > section.docx");
+    var low = 0;
+    var high = pages.length;
+    while (low < high) {
+      var middle = (low + high) >> 1;
+      if (pages[middle].getBoundingClientRect().bottom * scale > top + 1) {
+        high = middle;
+      } else {
+        low = middle + 1;
+      }
+    }
+    var first = null;
+    for (var page = low; page < pages.length && page < low + 4; page += 1) {
+      var paragraphs = pages[page].querySelectorAll("article p.ld-p");
+      for (var index = 0; index < paragraphs.length; index += 1) {
+        var paragraph = paragraphs[index];
+        var box = paragraph.getBoundingClientRect();
+        if (box.bottom * scale <= top + 1 || !box.height || paragraphIndex(paragraph) < 0 ||
+            paragraph.closest("[data-ld-repeated]")) {
+          continue;
+        }
+        first = first || paragraph;
+        if (box.top * scale > top + scroller.clientHeight) {
+          // Nothing starts in the window: a picture or a cell fills it.
+          return placeOf(first, 0, top);
+        }
+        var offset = /\S/.test(paragraph.textContent) ? firstCharacterBelow(paragraph, top - 1.5, scale) : -1;
+        if (offset >= 0) {
+          return placeOf(paragraph, offset, top);
+        }
+      }
+    }
+    return first && placeOf(first, 0, top);
+  }
+
+  function placeOf(paragraph, offset, top) {
+    var index = paragraphIndex(paragraph);
+    var parts = paragraphParts(index);
+    parts.slice(0, parts.indexOf(paragraph)).forEach(function (part) {
+      offset += part.textContent.length;
+    });
+    return {
+      place: { index: index, offset: offset, hash: placeHashOf(parts) },
+      delta: placeTop(parts, offset) - top
+    };
+  }
+
+  function documentLoading() {
+    return elements.docBody.getAttribute("aria-busy") === "true";
+  }
+
+  // The position to come back to after a view switch, a reload, or another
+  // tab. The share of the height is for a document without places.
+  function currentPosition() {
+    if (documentLoading()) {
+      return pendingPosition;
+    }
+    if (held && Math.abs(elements.docScroller.scrollTop - held.scrollTop) < 2) {
+      return held.position;
+    }
+    var found = placeInWindow();
+    return {
+      place: found && found.place,
+      delta: found ? found.delta : 0,
+      view: root.dataset.view,
+      ratio: scrollRatio(),
+      match: "page"
+    };
+  }
+
+  // The paragraph and character to show for a position in the pages about to
+  // be attached: { index, offset, delta, page }, or null for the top of the
+  // document. A file with the content the place was saved for has the
+  // paragraph at its index. In any other the paragraph with the same text
+  // counts, the nearest to that index; when it is gone, the index itself,
+  // or the document's end. Under the same name alone (Android) it may be
+  // another document, and without that text it opens at its top.
+  function resolvePosition(position, pages) {
+    var place = position && position.place;
+    if (!place || (!place.index && !place.offset)) {
+      return null;
+    }
+    var found = [];
+    pages.forEach(function (page) {
+      page.querySelectorAll("article p.ld-p").forEach(function (paragraph) {
+        var index = paragraphIndex(paragraph);
+        var last = found[found.length - 1];
+        if (last && last.index === index) {
+          last.parts.push(paragraph);
+        } else if (index >= 0) {
+          found.push({ index: index, page: page, parts: [paragraph] });
+        }
+      });
+    });
+    if (!found.length) {
+      return null;
+    }
+    var near = 0;
+    while (near + 1 < found.length && found[near + 1].index <= place.index) {
+      near += 1;
+    }
+    var chosen = found[near];
+    if (position.match !== "content") {
+      var same = null;
+      for (var step = 0; !same && step < found.length; step += 1) {
+        same = [found[near - step], found[near + step]].filter(function (entry) {
+          return entry && placeHashOf(entry.parts) === place.hash;
+        })[0] || null;
+      }
+      if (!same && position.match === "name") {
+        return null;
+      }
+      chosen = same || chosen;
+    }
+    return {
+      index: chosen.index,
+      offset: place.offset,
+      delta: position.view === currentView ? position.delta || 0 : 0,
+      page: pages.indexOf(chosen.page)
+    };
+  }
+
+  // Shows a resolved position and holds it.
+  function holdPosition(position, resolved) {
+    held = { position: position, target: resolved, parts: paragraphParts(resolved.index), active: true, scrollTop: 0, height: 0 };
+    showHeld();
+    if (!heldObserver && typeof ResizeObserver === "function") {
+      heldObserver = new ResizeObserver(function () {
+        if (held && held.active) {
+          showHeld();
+        }
+      });
+      heldObserver.observe(elements.docBody);
+      heldObserver.observe(elements.docScroller);
+    }
+  }
+
+  function showHeld() {
+    var scroller = elements.docScroller;
+    var top = placeTop(held.parts, held.target.offset);
+    if (top !== null) {
+      scroller.scrollTop += top - scroller.getBoundingClientRect().top - held.target.delta;
+    }
+    held.scrollTop = scroller.scrollTop;
+    held.height = scroller.scrollHeight;
+  }
+
+  function releaseHeld() {
+    if (held) {
+      held.active = false;
+    }
+  }
+
+  function positionScrolled() {
+    if (held) {
+      if (Math.abs(elements.docScroller.scrollTop - held.scrollTop) < 2) {
+        return;
+      }
+      if (held.active && elements.docScroller.scrollHeight !== held.height) {
+        showHeld();
+        return;
+      }
+      held = null;
+    }
+    schedulePlace();
+  }
+
+  function schedulePlace() {
+    if (!hostKeepsPlaces || !displayed) {
+      return;
+    }
+    window.clearTimeout(placeTimer);
+    placeTimer = window.setTimeout(savePlace, PLACE_PAUSE_MS);
+  }
+
+  function savePlace() {
+    window.clearTimeout(placeTimer);
+    placeTimer = 0;
+    if (!displayed || !current || current.fallback || documentLoading()) {
+      return;
+    }
+    var position = currentPosition();
+    var text = position.place ? placeText(position.place) : "";
+    if (text && text !== current.savedPlace) {
+      current.savedPlace = text;
+      post({ type: "place", tab: current.tab, generation: current.generation, place: text });
+    }
+  }
+
+  // Before the document goes: a place that waits for the scrolling to stop.
+  function flushPlace() {
+    if (placeTimer) {
+      savePlace();
+    }
+  }
+
+  function clearPlaces() {
+    window.clearTimeout(placeTimer);
+    placeTimer = 0;
+    post({ type: "clearPlaces" });
+  }
+
+  function receivePlacesCleared(data) {
+    if (current) {
+      current.savedPlace = "";
+    }
+    if (data.ok === false) {
+      showStatus(t("places.clearFailed"), "error");
+    } else {
+      showStatus(t("places.cleared"), "info");
+    }
+  }
+
   // Empty state and fallback pages
 
   function clearDocument() {
     renderSerial += 1;
     packageCache = null;
+    held = null;
+    pendingPosition = null;
     clearSearch();
     revokeBlobUrls(blobUrls);
     blobUrls = [];
@@ -680,9 +1046,6 @@
 
   // texts() gives { eyebrow, title, message } in the current language.
   function showState(kind, texts) {
-    if (displayed && current) {
-      savedScroll.set(idKey(current.tab), scrollRatio());
-    }
     displayed = false;
     elements.readerPane.hidden = true;
     elements.statePane.hidden = false;
@@ -763,6 +1126,7 @@
   }
 
   function receiveEmpty(data) {
+    flushPlace();
     clearDocument();
     current = null;
     applyDocumentView();
@@ -776,8 +1140,9 @@
   }
 
   function receiveFallback(data) {
+    flushPlace();
     if (displayed && current && !sameId(current.tab, data.tab)) {
-      savedScroll.set(idKey(current.tab), scrollRatio());
+      savedScroll.set(idKey(current.tab), currentPosition());
     }
     clearDocument();
     var report = data.report && typeof data.report === "object" ? data.report : {};
@@ -910,18 +1275,22 @@
     }
     var sameTab = !!current && sameId(current.tab, data.tab);
     var sameFile = sameTab && current.displayPath === String(data.displayPath || "");
-    var ratio = 0;
-    if (displayed && current) {
-      if (sameFile) {
-        ratio = scrollRatio();
-      } else if (!sameTab) {
-        savedScroll.set(idKey(current.tab), scrollRatio());
-      }
+    // A document shown before in this window comes back to where it was here;
+    // the host's saved place is for one opened anew.
+    flushPlace();
+    var position = null;
+    if (displayed && current && !sameTab) {
+      savedScroll.set(idKey(current.tab), currentPosition());
     }
-    if (!sameTab && savedScroll.has(idKey(data.tab))) {
-      ratio = savedScroll.get(idKey(data.tab));
+    if (sameFile && displayed) {
+      position = currentPosition();
+    } else if (!sameTab && savedScroll.has(idKey(data.tab))) {
+      position = savedScroll.get(idKey(data.tab));
       savedScroll.delete(idKey(data.tab));
+    } else {
+      position = hostPosition(data.place, data.placeMatch);
     }
+    held = null;
 
     renderSerial += 1;
     var serial = renderSerial;
@@ -957,7 +1326,7 @@
         tab: expected.tab, generation: expected.generation, buffer: buffer, models: {},
         equations: hasEquations(expected.report)
       };
-      return renderPackage(serial, ratio, started, true);
+      return renderPackage(serial, position, started, true);
     }).catch(function (error) {
       if (serial === renderSerial) {
         failRender(expected, error);
@@ -1239,7 +1608,8 @@
     zip.loadAsync = open;
   }
 
-  function renderPackage(serial, ratio, started, firstRender) {
+  function renderPackage(serial, position, started, firstRender) {
+    pendingPosition = position;
     var options = renderOptions();
     var view = currentView;
     var expected = current;
@@ -1274,16 +1644,16 @@
         documentCustomMarks = model.customMarks || [];
         documentNumberedCustomMarks = model.numberedCustomMarks || [];
         updatePageColorStyle();
-        return attachDocument(nodes, view, serial, model.hyphenate).then(function (attached) {
+        return attachDocument(nodes, view, serial, model.hyphenate, position).then(function (attached) {
           if (attached) {
-            finishRender(expected, ratio, started, firstRender, attached.movedWhileLoading);
+            finishRender(expected, position, started, firstRender, attached);
           }
         });
       });
     });
   }
 
-  function rerender(ratio) {
+  function rerender(position) {
     if (!current || current.fallback || !packageCache) {
       return;
     }
@@ -1292,7 +1662,7 @@
     var expected = current;
     elements.docBody.setAttribute("aria-busy", "true");
     root.dataset.renderState = "loading";
-    renderPackage(serial, ratio, now(), false).catch(function (error) {
+    renderPackage(serial, position, now(), false).catch(function (error) {
       if (serial === renderSerial) {
         failRender(expected, error);
       }
@@ -5096,7 +5466,9 @@
     });
   }
 
-  function attachDocument(nodes, view, serial, hyphenate) {
+  // `position` is where the document is to be shown (currentPosition,
+  // hostPosition), or null for its top.
+  function attachDocument(nodes, view, serial, hyphenate, position) {
     clearSearch();
     stopMatchingNear();
     stopKeepingOnPage();
@@ -5123,8 +5495,13 @@
     }) : []);
     elements.docStyles.replaceChildren.apply(elements.docStyles, styles);
     markTitlePages(pages);
+    held = null;
+    var target = resolvePosition(position, pages);
     if (pages.length <= PROGRESSIVE_PAGES) {
       elements.docBody.replaceChildren.apply(elements.docBody, body);
+      // Pages are split at the top of the document, where a first render
+      // splits them: scrolled as the last view was, the split came out wrong.
+      elements.docScroller.scrollTop = 0;
       // Splitting measures the attached, unzoomed pages, before
       // prepareDocumentDom marks them lazy and numbers their page fields.
       var paginate = view === "page" && pages.length;
@@ -5137,7 +5514,7 @@
           return null;
         }
         prepareDocumentDom(final.length ? final : [elements.docBody], 0, Math.max(1, final.length));
-        return { movedWhileLoading: false };
+        return { target: target, movedWhileLoading: false };
       });
     }
     var later = pages.slice(FIRST_BATCH);
@@ -5145,6 +5522,7 @@
       wrapper.removeChild(page);
     });
     elements.docBody.replaceChildren.apply(elements.docBody, body);
+    elements.docScroller.scrollTop = 0;
     body.forEach(matchWordLines);
     pages.slice(0, FIRST_BATCH).forEach(function (page) {
       page[MATCHED] = true;
@@ -5163,6 +5541,22 @@
       wrapWideMaths(node);
       setTabStops(node);
     });
+    // The pages down to the place, and enough after it to fill the window.
+    // Until they are there the document stays hidden: its first pages are not
+    // what the reader asked for.
+    var needed = target ? Math.min(pages.length, target.page + FIRST_BATCH) : 0;
+    function showTarget() {
+      needed = 0;
+      holdPosition(position, target);
+      // The pages in and near the window get Word's lines now, not after
+      // they are seen.
+      matchPagesNearWindow();
+      showHeld();
+      showDocumentBody();
+    }
+    if (target) {
+      elements.docBody.style.visibility = "hidden";
+    }
     var startTop = elements.docScroller.scrollTop;
     var next = 0;
     // Tall pages are split in `stage` (TALL_PAGE), the first screen's in the
@@ -5272,8 +5666,14 @@
           // laid out in one long task when the render finished.
           void wrapper.offsetHeight;
           next += batch.length;
+          if (needed && FIRST_BATCH + next >= needed) {
+            showTarget();
+          }
         } while (next < later.length && now() - sliceStart < SLICE_MS);
-        if (next < later.length) {
+        if (needed) {
+          // Nothing to draw yet.
+          window.setTimeout(step, 0);
+        } else if (next < later.length) {
           window.requestAnimationFrame(function () {
             window.setTimeout(step, 0);
           });
@@ -5287,7 +5687,7 @@
             keepNewPages();
           }
           keepFieldSources = false;
-          resolve({ movedWhileLoading: elements.docScroller.scrollTop !== startTop });
+          resolve({ target: target, shown: !!target, movedWhileLoading: elements.docScroller.scrollTop !== startTop });
         }
       }
       window.requestAnimationFrame(function () {
@@ -5313,7 +5713,7 @@
     focusDocumentIfIdle();
   }
 
-  function finishRender(expected, ratio, started, firstRender, movedWhileLoading) {
+  function finishRender(expected, position, started, firstRender, attached) {
     var pages = elements.docBody.querySelectorAll(".docx-wrapper > section.docx").length;
     expected.pages = pages;
     var size = formatBytes(expected.report.sourceBytes);
@@ -5345,21 +5745,34 @@
     updateFidelity(firstRender);
     applyZoom(false);
     elements.docBody.setAttribute("aria-busy", "false");
-    // A reader who scrolled the first pages while the rest loaded keeps
-    // that position.
-    var keepPosition = movedWhileLoading && !ratio;
+    // A reader who scrolled the pages shown while the rest loaded keeps that
+    // position.
+    var ratio = position && !position.place ? position.ratio : 0;
+    var keepPosition = attached.shown || (attached.movedWhileLoading && !ratio);
+    if (attached.target && !attached.shown) {
+      holdPosition(position, attached.target);
+    }
+    function show() {
+      if (held && held.active) {
+        showHeld();
+      } else if (!keepPosition && !attached.target) {
+        scrollToRatio(ratio);
+      }
+    }
+    pendingPosition = null;
     if (!keepPosition) {
       elements.docScroller.scrollLeft = 0;
-      scrollToRatio(ratio);
     }
+    show();
     window.requestAnimationFrame(function () {
-      if (current === expected) {
-        if (!keepPosition) {
-          scrollToRatio(ratio);
-        }
+      if (current === expected && displayed) {
+        show();
         updateOutlineCurrent();
       }
     });
+    if (keepPosition && !held) {
+      schedulePlace();
+    }
     if (elements.findInput.value.trim()) {
       runSearch(false);
     }
@@ -5537,6 +5950,7 @@
       var target = findAnchor((link.getAttribute("href") || "").slice(1));
       var block = target && target.closest ? target.closest("p, td, li") || target : target;
       if (block) {
+        releaseHeld();
         block.scrollIntoView({ block: "start" });
       }
     }
@@ -5807,6 +6221,7 @@
     if (!entry || !entry.target) {
       return;
     }
+    releaseHeld();
     entry.target.scrollIntoView({ block: "start" });
     entry.target.setAttribute("tabindex", "-1");
     try {
@@ -5907,7 +6322,8 @@
       return;
     }
     // The page keeps its current layout until the new render replaces it.
-    var ratio = displayed ? scrollRatio() : 0;
+    flushPlace();
+    var position = displayed ? currentPosition() : pendingPosition;
     currentView = next;
     if (!displayed) {
       root.dataset.view = next;
@@ -5916,7 +6332,7 @@
     if (fromUser) {
       post({ type: "setView", view: next });
     }
-    rerender(ratio);
+    rerender(position);
   }
 
   function pageWidthPixels() {
@@ -6256,6 +6672,7 @@
     }
     elements.findCount.textContent = (search.index + 1) + "/" + count;
     if (anchor) {
+      releaseHeld();
       anchor.scrollIntoView({ block: "center", inline: "nearest" });
     }
   }
@@ -6481,11 +6898,13 @@
       return;
     }
     focusTabAfterRender = !!moveFocus;
+    flushPlace();
     post({ type: "selectTab", id: id });
   }
 
   function closeTab(id) {
     if (idKey(id) !== "") {
+      flushPlace();
       post({ type: "closeTab", id: id });
     }
   }
@@ -6542,6 +6961,9 @@
         break;
       case "update":
         receiveUpdate(data);
+        break;
+      case "placesCleared":
+        receivePlacesCleared(data);
         break;
       case "firstRun":
         receiveFirstRun(data);
@@ -6647,8 +7069,18 @@
   });
   elements.docScroller.addEventListener("scroll", scheduleOutlineUpdate, { passive: true });
   elements.docScroller.addEventListener("scroll", scheduleOutlineSettle, { passive: true });
+  elements.docScroller.addEventListener("scroll", positionScrolled, { passive: true });
   elements.docScroller.addEventListener("scroll", matchPagesNearWindow, { passive: true });
   elements.docScroller.addEventListener("scroll", keepPagesInWindow, { passive: true });
+  ["wheel", "pointerdown", "touchstart", "keydown"].forEach(function (type) {
+    window.addEventListener(type, releaseHeld, { capture: true, passive: true });
+  });
+  document.addEventListener("visibilitychange", function () {
+    if (document.visibilityState === "hidden") {
+      flushPlace();
+    }
+  });
+  elements.settingsPlacesClear.addEventListener("click", clearPlaces);
   elements.docScroller.addEventListener("blur", function () {
     elements.docScroller.classList.remove("quiet-focus");
   });

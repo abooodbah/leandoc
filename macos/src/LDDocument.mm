@@ -6,9 +6,12 @@
 #import "LDTiming.h"
 
 #include "core/DocCore.h"
+#include "core/Places.h"
 
 #include <chrono>
+#include <ctime>
 #include <filesystem>
+#include <optional>
 #include <string>
 
 NSString *const LDDocumentTypeName = @"LeanDoc Document";
@@ -45,6 +48,24 @@ void AddRecent(NSString *path) {
     [defaults setObject:recent forKey:LDRecentKey];
 }
 
+// ~/Library/Application Support/LeanDoc/places.txt. A test run never reads or
+// writes the user's own: it keeps places in $LEANDOC_TEST_DATA_DIR or not at
+// all.
+leandoc::places::File PlacesFile(void) {
+    LDAppDelegate *delegate = (LDAppDelegate *)NSApp.delegate;
+    NSString *folder = nil;
+    if (![delegate isKindOfClass:LDAppDelegate.class] || delegate.testRun) {
+        folder = NSProcessInfo.processInfo.environment[@"LEANDOC_TEST_DATA_DIR"];
+    } else {
+        folder = [NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES)
+                      .firstObject stringByAppendingPathComponent:@"LeanDoc"];
+    }
+    if (folder.length == 0) {
+        return leandoc::places::File();
+    }
+    return leandoc::places::File(std::filesystem::path(folder.fileSystemRepresentation) / "places.txt");
+}
+
 }  // namespace
 
 @interface LDDocument () {
@@ -66,6 +87,7 @@ void AddRecent(NSString *path) {
     NSTimeInterval _pendingSince;
     BOOL _missingReported;
     NSUInteger _lastCoreMilliseconds;
+    leandoc::places::Keys _placeKeys;
 }
 @end
 
@@ -181,6 +203,9 @@ void AddRecent(NSString *path) {
     const bool renderable = result.ok && leandoc::core::IsRenderableKind(result.kind) &&
                             !result.sanitizedPackage.empty();
     _renderable = renderable;
+    _placeKeys = renderable ? leandoc::places::Keys{result.contentKey,
+                                                    leandoc::places::HashText(_sourceURL.fileSystemRepresentation)}
+                            : leandoc::places::Keys{};
     _package = renderable ? [NSData dataWithBytes:result.sanitizedPackage.data()
                                            length:result.sanitizedPackage.size()]
                           : nil;
@@ -225,8 +250,24 @@ void AddRecent(NSString *path) {
         payload[@"packageUrl"] = [NSString stringWithFormat:@"leandoc://app/pkg/%lu/%lu/document.docx",
                                   static_cast<unsigned long>(_tabId),
                                   static_cast<unsigned long>(_generation)];
+        if (const auto found = PlacesFile().Find(_placeKeys)) {
+            payload[@"place"] = @(found->place.c_str());
+            payload[@"placeMatch"] = @(leandoc::places::MatchName(found->match));
+            LDTraceTiming(@"place-found", [@"match=" stringByAppendingString:payload[@"placeMatch"]]);
+        }
     }
     return payload;
+}
+
+- (void)rememberPlace:(NSString *)place generation:(NSUInteger)generation {
+    // One for an older generation is for a file that changed since.
+    if (generation == _generation && place.UTF8String != nullptr) {
+        PlacesFile().Remember(_placeKeys, place.UTF8String, static_cast<std::uint64_t>(std::time(nullptr)));
+    }
+}
+
++ (BOOL)forgetPlaces {
+    return PlacesFile().Clear();
 }
 
 - (NSData *)packageForTab:(NSUInteger)tab generation:(NSUInteger)generation {

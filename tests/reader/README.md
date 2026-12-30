@@ -161,11 +161,13 @@ which stay hidden until it is known; `tabs`), `theme` (`theme`: `system`,
 `light`, `dark`, `dim`, or `dusk`; `view`, which switches the view without
 posting `setView`; and `pageColor`: `paper` or `theme`), `tabs`, `document`
 (`report.outline[].paragraph`, also read as `paragraphIndex`), `fallback`,
-`empty` (`recent`), `status`.
+`empty` (`recent`), `status`. A host that keeps reading places (SPEC 5.4) sends
+`places`: true with `host`, `place` and `placeMatch` with a `document` it has
+one for, and `placesCleared` (`ok`) once it forgot them.
 
 Reader to host: `ready`, `open`, `openRecent` {`path`, `id` when the host gave one}, `clearRecent`,
 `openInEditor` {`tab`}, `link` {`href`} (only `http:`, `https:`, `mailto:`),
-`setTheme` {`theme`}, `setView` {`view`}, `setPageColor` {`pageColor`}, `selectTab` {`id`}, `closeTab`
+`setTheme` {`theme`}, `setView` {`view`}, `setPageColor` {`pageColor`}, `place` {`tab`, `generation`, `place`}, `clearPlaces`, `selectTab` {`id`}, `closeTab`
 {`id`}, `reload` (F5, Ctrl+R), `rendered` {`tab`, `generation`, `pages`,
 `ms`}, `renderFailed` {`tab`, `generation`, `message`}. Tab ids are posted back
 with the type the host sent.

@@ -143,7 +143,7 @@
           </div>
           <div class="faq-item">
             <h3>What the uninstaller does</h3>
-            <p>It removes the files the installer copied, LeanDoc's registration, <code>HKCU\Software\LeanDoc</code>, which holds the settings, and the WebView2 data folder. It restores any default the installer set. A portable copy is removed by deleting its folder; its settings key and WebView2 folder stay until you delete them.</p>
+            <p>It removes the files the installer copied, LeanDoc's registration, <code>HKCU\Software\LeanDoc</code>, which holds the settings, the WebView2 data folder, and the reading positions. It restores any default the installer set. A portable copy is removed by deleting its folder; its settings key and <code>%LOCALAPPDATA%\LeanDoc</code> stay until you delete them.</p>
           </div>
           <div class="faq-item">
             <h3>Other package managers</h3>
@@ -158,14 +158,19 @@
         <div class="section-copy section-intro">
           <h2 id="settings-heading">Where LeanDoc keeps its settings</h2>
           <p class="section-lead">
-            Outside the documents you open, LeanDoc writes only its settings and,
-            on Windows, a WebView2 data folder.
+            LeanDoc never writes to the documents you open. It writes only its
+            settings, where the reader stopped in each document, and, on
+            Windows, a WebView2 data folder.
           </p>
         </div>
         <div class="faq-list">
           <div class="faq-item">
             <h3>Windows, builds from GitHub, winget, Chocolatey, and Scoop</h3>
             <p>Settings are values under <code>HKCU\Software\LeanDoc</code>: <code>Theme</code>, <code>View</code>, <code>PageColor</code>, <code>Language</code>, <code>Recent</code> (up to 10 recent files), <code>FirstRunShown</code>, and the update check's <code>UpdateCheck</code>, <code>UpdateCheckLast</code>, and <code>UpdateDismissed</code>. The WebView2 data folder is <code>%LOCALAPPDATA%\LeanDoc\WebView2</code>.</p>
+          </div>
+          <div class="faq-item">
+            <h3>Reading positions</h3>
+            <p>LeanDoc opens a document where the reader stopped. It keeps this in one file, <code>places.txt</code>, for the last 1,000 documents: <code>%LOCALAPPDATA%\LeanDoc</code> on Windows, <code>$XDG_STATE_HOME/leandoc</code> on Linux, and <code>~/Library/Application Support/LeanDoc</code> on macOS. A document is a hash of its content and a hash of its path; the file holds no name, path, or text. <strong>Forget all reading positions</strong> in Settings removes it.</p>
           </div>
           <div class="faq-item">
             <h3>Linux and macOS</h3>

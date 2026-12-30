@@ -86,6 +86,10 @@ NSString *const LDUpdateDismissedKey = @"LeanDocUpdateDismissed";
     return _smokeTesting;
 }
 
+- (BOOL)testRun {
+    return _smokeTesting || LDTimingEnabled() || _exitAfterRenderMs >= 0 || _updateTestHook;
+}
+
 - (long)exitAfterRenderMs {
     return _exitAfterRenderMs;
 }

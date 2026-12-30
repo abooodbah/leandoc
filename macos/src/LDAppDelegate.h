@@ -9,6 +9,9 @@ NS_ASSUME_NONNULL_BEGIN
 @interface LDAppDelegate : NSObject <NSApplicationDelegate>
 
 @property(nonatomic, readonly) BOOL smokeTesting;
+// A smoke test or any test hook: the user's own settings and places are
+// neither read nor written.
+@property(nonatomic, readonly) BOOL testRun;
 // --exit-after-render=MS, or -1 when it was not given.
 @property(nonatomic, readonly) long exitAfterRenderMs;
 

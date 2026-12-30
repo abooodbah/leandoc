@@ -64,8 +64,9 @@ The uninstaller checks that the recorded location is exactly
 `%LOCALAPPDATA%\Programs\LeanDoc` and rejects reparse points. It removes
 LeanDoc's own registry keys (including its theme, view, and recent-file
 settings), only LeanDoc's values from shared keys, the Start menu shortcut only
-when it still points at this installation, and only the files listed in the
-install manifest.
+when it still points at this installation, only the files listed in the
+install manifest, and the WebView2 folder and reading positions
+(`places.txt`) under `%LOCALAPPDATA%\LeanDoc`.
 
 If the manifest is missing or invalid, a short list of known LeanDoc files is
 used. Unknown files and non-empty folders are kept. A previous direct Classes

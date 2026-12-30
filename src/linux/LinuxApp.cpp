@@ -125,6 +125,18 @@ std::filesystem::path SettingsFilePath() {
     return std::filesystem::path(g_get_user_config_dir()) / "leandoc" / "settings.ini";
 }
 
+// $XDG_STATE_HOME/leandoc/places.txt. A test run never reads or writes the
+// user's own: it keeps places in $LEANDOC_TEST_DATA_DIR or not at all.
+places::File PlacesFile(bool testRun) {
+    if (testRun) {
+        const char* folder = g_getenv("LEANDOC_TEST_DATA_DIR");
+        return folder == nullptr || folder[0] == '\0'
+                   ? places::File()
+                   : places::File(std::filesystem::path(folder) / "places.txt");
+    }
+    return places::File(std::filesystem::path(g_get_user_state_dir()) / "leandoc" / "places.txt");
+}
+
 }  // namespace
 
 // A test store must never be the user's own settings file
@@ -450,6 +462,7 @@ LinuxApp::LinuxApp(
                           firstRunStore_.has_value();
     updateRules_ = update::RulesForLaunch(smokeTest_, testHook, updateEndpoint_.has_value(),
                                           updateStore_.has_value());
+    places_ = PlacesFile(smokeTest_ || testHook);
 }
 
 LinuxApp::~LinuxApp() {
@@ -905,6 +918,7 @@ void LinuxApp::ShowActiveTab(bool automaticReload) {
             [](gpointer data) { delete static_cast<std::string*>(data); }, owned);
         packageTab_ = tab->id;
         packageGeneration_ = tab->generation;
+        tab->placeKeys = {result.contentKey, places::HashText(tab->path.native())};
 
         json += "{\"type\":\"document\",\"tab\":";
         json += std::to_string(tab->id);
@@ -917,11 +931,18 @@ void LinuxApp::ShowActiveTab(bool automaticReload) {
         json += "\",\"packageUrl\":\"";
         json += kPackagePrefix;
         json += std::to_string(tab->id) + "/" + std::to_string(tab->generation);
-        json += "/document.docx\",\"report\":";
+        json += "/document.docx\"";
+        const auto found = places_.Find(tab->placeKeys);
+        if (found && TimingEnabled()) {
+            TraceTiming("place-found", std::string("match=") + places::MatchName(found->match));
+        }
+        json += places::MessageMembers(found);
+        json += ",\"report\":";
         json += report;
         json += '}';
     } else {
         ClearPackage();
+        tab->placeKeys = {};
         json += "{\"type\":\"fallback\",\"tab\":";
         json += std::to_string(tab->id);
         json += ",\"generation\":";
@@ -1199,6 +1220,15 @@ void LinuxApp::HandleMessage(JSCValue* message) {
             view_ = *view;
             SaveSettings();
         }
+    } else if (*type == "place") {
+        const auto place = StringProperty(message, "place");
+        const Tab* tab = FindTab(UnsignedProperty(message, "tab").value_or(0));
+        // One for an older generation is for a file that changed since.
+        if (place && tab != nullptr && UnsignedProperty(message, "generation") == tab->generation) {
+            places_.Remember(tab->placeKeys, *place, static_cast<std::uint64_t>(std::time(nullptr)));
+        }
+    } else if (*type == "clearPlaces") {
+        SendJson(std::string("{\"type\":\"placesCleared\",\"ok\":") + (places_.Clear() ? "true" : "false") + "}");
     } else if (*type == "selectTab") {
         if (const auto id = UnsignedProperty(message, "id"); id && *id != activeTab_) {
             ActivateTab(*id);
@@ -1353,7 +1383,7 @@ void LinuxApp::SendHost() {
     json += settings::LanguageName(language_);
     json += "\",\"systemLanguage\":\"";
     AppendJson(json, systemLanguage_);
-    json += "\",\"updateCheck\":{\"available\":true,\"enabled\":";
+    json += "\",\"places\":true,\"updateCheck\":{\"available\":true,\"enabled\":";
     json += updateEnabled_ ? "true" : "false";
     json += "}}";
     SendJson(json);

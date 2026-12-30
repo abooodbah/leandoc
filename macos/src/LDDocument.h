@@ -30,6 +30,12 @@ extern NSString *const LDDocumentTypeName;
 - (nullable NSData *)packageForTab:(NSUInteger)tab generation:(NSUInteger)generation;
 - (void)reloadFromDisk;
 
+// Saves where the reader is in the document (core/Places.h), given the
+// generation the reader showed.
+- (void)rememberPlace:(NSString *)place generation:(NSUInteger)generation;
+// Forgets the places of every document. NO when the file could not go.
++ (BOOL)forgetPlaces;
+
 @end
 
 NS_ASSUME_NONNULL_END

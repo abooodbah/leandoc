@@ -111,6 +111,8 @@ try {
 }
 Assert-True (Test-Path -LiteralPath (Join-Path $dataDir 'WebView2')) 'The WebView2 folder was not created by a launch.'
 [void](Wait-WebView2Idle -TimeoutSeconds 30)
+# As a reader who scrolled a document leaves it (src/core/Places.h).
+Set-Content -LiteralPath (Join-Path $dataDir 'places.txt') -Value 'places' -Encoding ascii
 Write-TestPass 'the installed copy renders and runs'
 
 $uninstaller = Join-Path $installDir 'uninstall.ps1'
