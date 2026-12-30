@@ -39,6 +39,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.8.0" date="2026-12-30">
+      <description>
+        <p>LeanDoc now opens a document where you stopped reading it.</p>
+      </description>
+    </release>
     <release version="0.7.1" date="2026-12-23">
       <description>
         <p>Documents with many pictures and very long documents open faster.</p>

@@ -50,6 +50,11 @@ Updated: 2026-12-30
 - LeanDoc for Android takes these files from a commit until the next release
   is tagged; then pin the tag.
 
+## LeanDoc 0.8.0
+
+- Reopening a document where the reader stopped, and the speed changes above
+  (#107). Release notes in docs/releases/v0.8.0.md.
+
 ## LeanDoc 0.2.0: plan
 
 LeanMark desktop 0.6.0 is the design reference for this round. The owner's
