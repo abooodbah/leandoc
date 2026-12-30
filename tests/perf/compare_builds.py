@@ -17,8 +17,9 @@ Measures, named before any change:
     C  private memory of the process tree with the 300-page report open (M-03;
        Linux and Windows)
 
-and, on Linux, one that must not get worse: launch to the first pages shown,
-the 300-page report. A build that remembers places runs with a full store.
+and, on Linux, ones that must not get worse, all with the 300-page report:
+launch to the first pages shown, page to reading view (P-08), and find (P-09).
+A build that remembers places runs with a full store.
 """
 
 from __future__ import annotations
@@ -94,7 +95,7 @@ class LinuxLauncher:
 
     def launch(self, document: Path, data: Path, memory: bool) -> dict:
         from leandoc_driver import Session, wait_for_no_leftovers
-        from run_perf import settle
+        from run_perf import FIND_JS, settle
         wait_for_no_leftovers()
         started = time.time()
         with Session(self.build, [document], env={"LEANDOC_TEST_DATA_DIR": str(data)}) as app:
@@ -103,6 +104,16 @@ class LinuxLauncher:
                       "shown": round(app.js("return window.__firstShown || 0") - started * 1000)}
             if memory:
                 record["memory"] = settle(app)[0].private_dirty_mib
+            if document.name == "report-300.docx":
+                switches = []
+                for _ in range(3):
+                    app.js("document.getElementById('viewReading').click(); return 1")
+                    switches.append(app.wait_render(timeout=60).ms)
+                    app.js("document.getElementById('viewPage').click(); return 1")
+                    app.wait_render(timeout=60)
+                record["reading"] = statistics.median(switches)
+                record["find"] = statistics.median(
+                    app.js("const QUERY = 'survey';" + FIND_JS)["paintedMs"] for _ in range(3))
             app.quit()
         return record
 
@@ -197,7 +208,9 @@ def main():
             ("A. 3-page report rendered", "report-3", "rendered", "ms"),
             ("B. 300-page report rendered", "report-300", "rendered", "ms"),
             ("C. Private memory, 300-page report", "report-300", "memory", "MiB"),
-            ("Guard. 300-page report, first pages shown", "report-300", "shown", "ms")):
+            ("Guard. 300-page report, first pages shown", "report-300", "shown", "ms"),
+            ("Guard. Page to reading view, 300-page report", "report-300", "reading", "ms"),
+            ("Guard. Find to its frame, 300-page report", "report-300", "find", "ms")):
         found = {name: summary([row.get(key) for row in rows
                                 if row["document"] == document and row["build"] == name]) for name in names}
         if not all(found.values()):

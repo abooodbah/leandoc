@@ -2389,6 +2389,54 @@ describe("chrome interactions (VIEW-01)", () => {
     });
   });
 
+  // Every highlighted range costs time before every frame, so matches far from
+  // the window wait. None in the window may be without its highlight.
+  test("find highlights the matches near the window, in both views, scrolled and zoomed", async () => {
+    await withHost({}, async (host) => {
+      const { bytes, report } = await makeBigDocx(120);
+      await host.openDocument({ bytes, report });
+      const count = countFrom(await findCount(host, "survey"));
+      const missing = () => host.page.evaluate(() => new Promise((resolve) => {
+        requestAnimationFrame(() => {
+          const view = document.getElementById("docScroller").getBoundingClientRect();
+          const marked = new Set([...CSS.highlights.get("leandoc-find")].map((range) => range.startContainer.parentElement));
+          let seen = 0;
+          let without = 0;
+          document.querySelectorAll("#docBody article p").forEach((paragraph) => {
+            const box = paragraph.getBoundingClientRect();
+            if (box.bottom < view.top || box.top > view.bottom || !/survey/i.test(paragraph.textContent)) {
+              return;
+            }
+            seen += 1;
+            without += marked.has(paragraph) || [...paragraph.querySelectorAll("*")].some((node) => marked.has(node)) ? 0 : 1;
+          });
+          resolve({ seen, without, size: marked.size });
+        });
+      }));
+      const steps = [
+        ["at the first match", () => {}],
+        ["scrolled to the middle", () => { const node = document.getElementById("docScroller"); node.scrollTop = node.scrollHeight / 2; }],
+        ["zoomed out", () => { for (let step = 0; step < 6; step += 1) { document.getElementById("zoomOut").click(); } }],
+        ["at the end", () => { const node = document.getElementById("docScroller"); node.scrollTop = node.scrollHeight; }]
+      ];
+      for (const view of ["page", "reading"]) {
+        if (view === "reading") {
+          await switchView(host, "reading");
+        }
+        for (const [name, step] of steps) {
+          await host.page.evaluate(step);
+          await host.page.evaluate(() => new Promise((resolve) => { requestAnimationFrame(() => requestAnimationFrame(resolve)); }));
+          const { seen, without, size } = await missing();
+          assert.ok(seen > 0, `matches in the window ${name}, ${view}`);
+          assert.equal(without, 0, `matches in the window without a highlight ${name}, ${view}`);
+          if (name === "at the first match") {
+            assert.ok(size < count / 2, `${size} of ${count} highlighted ${name}, ${view}`);
+          }
+        }
+      }
+    });
+  });
+
   test("find falls back to marks without the Highlight API and counts the same", async () => {
     await withHost({}, async (host) => {
       await openFixture(host, "headings.docx");
