@@ -18,7 +18,9 @@ Measures, named before any change:
        Linux and Windows)
 
 and, on Linux, ones that must not get worse, all with the 300-page report:
-launch to the first pages shown, page to reading view (P-08), and find (P-09).
+launch to the first pages shown, page to reading view (P-08), find (P-09), and
+what pages laid out late may cost afterwards: End to its frame, scrolling from
+top to bottom, and private memory once every page was in the window.
 A build that remembers places runs with a full store.
 """
 
@@ -46,6 +48,20 @@ import make_report  # noqa: E402
 LINUX = sys.platform.startswith("linux")
 WINDOWS = sys.platform == "win32"
 STORED_PLACES = 1000
+
+# To the document's end, and to a frame that has its last page.
+END_JS = """
+const scroller = document.getElementById('docScroller');
+scroller.scrollTop = 0;
+await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+const t0 = performance.now();
+for (let turn = 0; turn < 5; turn += 1) {
+  scroller.scrollTop = scroller.scrollHeight;
+  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  if (scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 2) break;
+}
+return performance.now() - t0;
+"""
 
 # Notes when the reader pane first shows a document, in the page's clock.
 # It is added to a copy of each build's reader script, the same for both.
@@ -95,7 +111,7 @@ class LinuxLauncher:
 
     def launch(self, document: Path, data: Path, memory: bool) -> dict:
         from leandoc_driver import Session, wait_for_no_leftovers
-        from run_perf import FIND_JS, settle
+        from run_perf import FIND_JS, SCROLL_JS, settle
         wait_for_no_leftovers()
         started = time.time()
         with Session(self.build, [document], env={"LEANDOC_TEST_DATA_DIR": str(data)}) as app:
@@ -114,6 +130,15 @@ class LinuxLauncher:
                 record["reading"] = statistics.median(switches)
                 record["find"] = statistics.median(
                     app.js("const QUERY = 'survey';" + FIND_JS)["paintedMs"] for _ in range(3))
+                app.js("document.getElementById('findInput').value = ''; "
+                       "document.getElementById('findInput').dispatchEvent(new Event('input')); return 1")
+                record["end"] = app.js(END_JS)
+                if memory:
+                    scrolled = time.monotonic()
+                    frames = app.js("const STEP = 400;" + SCROLL_JS, timeout=300)
+                    record["scroll"] = (time.monotonic() - scrolled) * 1000
+                    record["frame"] = frames["p95"]
+                    record["scrolled memory"] = settle(app)[0].private_dirty_mib
             app.quit()
         return record
 
@@ -200,7 +225,7 @@ def main():
     shutil.rmtree(work, ignore_errors=True)
 
     lines = [f"## Before and after, {sys.platform}", "",
-             f"{args.rounds} rounds ({args.memory_rounds} for memory), the order turned round every round. "
+             f"{args.rounds} rounds ({args.memory_rounds} for memory and scrolling), the order turned round every round. "
              "Median (lowest to highest). Test figures from this machine, not product claims.", "",
              "| Measure | Before | After | Change | Before again | Noise |",
              "| --- | ---: | ---: | ---: | ---: | ---: |"]
@@ -210,7 +235,11 @@ def main():
             ("C. Private memory, 300-page report", "report-300", "memory", "MiB"),
             ("Guard. 300-page report, first pages shown", "report-300", "shown", "ms"),
             ("Guard. Page to reading view, 300-page report", "report-300", "reading", "ms"),
-            ("Guard. Find to its frame, 300-page report", "report-300", "find", "ms")):
+            ("Guard. Find to its frame, 300-page report", "report-300", "find", "ms"),
+            ("Guard. End to its frame, 300-page report", "report-300", "end", "ms"),
+            ("Guard. Scrolled top to bottom, 300-page report", "report-300", "scroll", "ms"),
+            ("Guard. The same, 95th percentile frame", "report-300", "frame", "ms"),
+            ("Guard. Private memory after that", "report-300", "scrolled memory", "MiB")):
         found = {name: summary([row.get(key) for row in rows
                                 if row["document"] == document and row["build"] == name]) for name in names}
         if not all(found.values()):

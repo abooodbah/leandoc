@@ -6,7 +6,8 @@
 
 For each build, in light and dark: the 300-page report where it was left, and
 the window after it was closed and opened again. For the build after, also
-left in page view and opened again in reading view. It checks nothing.
+left in page view and opened again in reading view. And the settings panel,
+where the reading positions are. It checks nothing.
 """
 
 from __future__ import annotations
@@ -28,13 +29,17 @@ import make_report  # noqa: E402
 def take(build, report, out, name, theme):
     work = Path(tempfile.mkdtemp(prefix="leandoc-reopen-"))
 
-    def opened(scene, view="page", leave=False):
+    def opened(scene, view="page", leave=False, settings=False):
         wait_for_no_leftovers()
         with Session(build, [report], config_dir=work / "config", settings=f"[Reader]\nTheme={theme}\nView={view}\n",
                      env={"LEANDOC_TEST_DATA_DIR": str(work / "data")}) as app:
             app.wait_render(timeout=60)
             if leave:
                 app.js("document.querySelectorAll('#docBody section.docx')[149].scrollIntoView({block: 'start'}); return 1")
+            if settings:
+                app.js("document.getElementById('settingsButton').click();"
+                       "(document.getElementById('settingsPlaces') || document.getElementById('settingsLanguage'))"
+                       ".scrollIntoView({block: 'center'}); return 1")
             time.sleep(2)
             app.screenshot(out / f"{name}-{scene}-{theme}.png")
             app.quit()
@@ -42,6 +47,7 @@ def take(build, report, out, name, theme):
     try:
         opened("left", leave=True)
         opened("reopened")
+        opened("settings", settings=True)
         if name == "after" and theme == "light":
             opened("reopened-reading", view="reading")
     finally:
