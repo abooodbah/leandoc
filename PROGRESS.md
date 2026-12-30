@@ -23,6 +23,20 @@ Updated: 2026-12-30
 
   Runs 52742675566 and 52746306718 agree: the 300-page report rendered 6.4%
   and 8.2% sooner on Linux, 12.0% and 15.2% on Windows.
+- `rendered` in that table is written when every page is in place, before the
+  frame that draws them. Read from the display instead
+  (`tests/perf/on_screen.py`, Linux, CI run 52767434080, 12 rounds, medians;
+  0.7.1 again differed by at most 0.9%):
+
+  | On the screen, Linux | 0.7.1 | Now | Change |
+  | --- | ---: | ---: | ---: |
+  | 3-page report, first text, and settled | 674 ms | 678 ms | +0.5% |
+  | 300-page report, first text | 925 ms | 890 ms | -3.7% |
+  | 300-page report, settled | 1,214 ms | 1,121 ms | -7.7% |
+
+  So the 3-page report is not faster: its `rendered` came 4.7% sooner in the
+  same run, but part of the layout now follows it. The 300-page report is.
+  The display was not read on Windows or macOS.
 - Slower, on Linux in the 300-page report: page to reading view, 1,467 ms
   instead of 1,419 (+3.4%, noise -0.2%; +1.4, +1.4 and +0.8% in earlier runs).
 - Part of the gain is work put off: pages with lists are now laid out when they
