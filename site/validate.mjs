@@ -308,7 +308,7 @@ for (const slug of taskPages) {
 // megabytes, rounded to one decimal place. For 0.6.0 they were read before the
 // tag from the packages that CI built from the release commit.
 
-for (const label of ["Windows ZIP, 1.2 MB", "Linux .deb, 0.8 MB", "Linux AppImage, 1.7 MB", "macOS preview ZIP, 1.0 MB"]) {
+for (const label of ["Windows ZIP, 1.3 MB", "Linux .deb, 0.8 MB", "Linux AppImage, 1.7 MB", "macOS preview ZIP, 1.1 MB"]) {
   const count = html.split(label).length - 1;
   if (count !== 2) fail(`the hero buttons and the platform table must each show "${label}"; found ${count}`);
 }
