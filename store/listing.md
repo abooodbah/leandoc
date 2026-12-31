@@ -52,13 +52,7 @@ LeanDoc draws pages with the Microsoft Edge WebView2 runtime that Windows alread
 
 ## Search terms (7)
 
-- word viewer
-- docx viewer
-- docx reader
-- document viewer
-- read docx
-- word document
-- office
+The Store page takes its terms from `store/listing-text.json`, sent by the "Store page text" workflow.
 
 ## Category
 
