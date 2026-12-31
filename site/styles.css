@@ -1340,6 +1340,13 @@ code {
 }
 
 /* Star link under the download buttons */
+.press-line {
+  margin: 0.5rem 0 0;
+  font-size: 0.8125rem;
+}
+.press-line a {
+  color: var(--link);
+}
 .star-line {
   margin: 0.75rem 0 0;
   font-size: 0.875rem;

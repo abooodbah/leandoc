@@ -8,6 +8,8 @@ Open a .docx without Microsoft Office. LeanDoc shows the document as pages, neve
 
 <a href="https://apps.microsoft.com/detail/9NSM04BJL6F6"><img src="site/assets/microsoft-store-badge.svg" width="201" height="55" alt="Download LeanDoc from the Microsoft Store"></a> <a href="https://alternativeto.net/software/leandoc/about/?utm_source=badge&utm_medium=referral"><img src="site/assets/alternativeto-badge.svg" width="171" height="55" alt="LeanDoc is listed on AlternativeTo"></a>
 
+Listed in [awesome-mac](https://github.com/jaywcjlove/awesome-mac) and [awesome-linux-apps](https://github.com/cuongtk8/awesome-linux-apps)
+
 **Read the document, not the office suite.**
 
 LeanDoc is a read-only desktop viewer for Word documents. It opens a `.docx`
