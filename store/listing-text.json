@@ -1,0 +1,40 @@
+{
+  "searchTerms": {
+    "en-us": [
+      "DOCX viewer",
+      "docx reader",
+      "docx file opener",
+      "read docx",
+      "document viewer",
+      "doc viewer",
+      "odt viewer"
+    ],
+    "ja-jp": [
+      "docx ビューアー",
+      "docx ビューア",
+      "docx リーダー",
+      "docx を開く",
+      "docx 表示",
+      "文書ビューアー",
+      "odt ビューアー"
+    ],
+    "zh-hans": [
+      "docx 查看器",
+      "docx 阅读器",
+      "打开 docx",
+      "阅读 docx",
+      "文档查看器",
+      "文档阅读器",
+      "odt 查看器"
+    ],
+    "zh-hant": [
+      "docx 檢視器",
+      "docx 閱讀器",
+      "開啟 docx",
+      "閱讀 docx",
+      "文件檢視器",
+      "文件閱讀器",
+      "odt 檢視器"
+    ]
+  }
+}
